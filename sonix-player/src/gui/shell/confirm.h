@@ -18,6 +18,11 @@ void confirm_init(gui_config_t *cfg);
 void confirm_show(const char *title, const char *message, const char *ok_label, void (*on_ok)(void *user),
 				  void *user);
 
+// The same, for a choice between two things to do rather than a yes or no:
+// `cancel_text` names the other button, which still only closes the card.
+void confirm_show_choice(const char *title, const char *message, const char *ok_text, const char *cancel_text,
+						 void (*on_ok)(void *user), void *user);
+
 // The same card with one button: something the user has to be told, not asked.
 // Dismissing it does nothing beyond closing it.
 void confirm_notice(const char *title, const char *message);

@@ -94,7 +94,8 @@ int podcast_episodes(long long feed_id, podcast_episode_t *out, int max);
 
 // The same, read fresh and kept nowhere: for a background sweep over many
 // podcasts, which must not disturb the list a podcast's page is reading.
-int podcast_newest_episodes(long long feed_id, podcast_episode_t *out, int max);
+// `feed_out`, when given, receives the podcast's record as read.
+int podcast_newest_episodes(long long feed_id, podcast_episode_t *out, int max, podcast_feed_t *feed_out);
 
 // A single podcast, by id. Needed by "My podcasts", which stores ids rather
 // than titles, so a podcast that is renamed stays the right one.
@@ -147,5 +148,24 @@ double podcast_speed(void);
 // time, who does not want the next hour starting on its own.
 bool podcast_stop_at_episode_end(void);
 void podcast_set_stop_at_episode_end(bool on);
+
+// Offline Mode: the section keeps off the network -- no catalogue, no feeds,
+// no streaming -- and lists and plays only what is on the card. The same state
+// the page falls into by itself without a network, chosen by hand.
+// [podcast] offline_mode.
+bool podcast_offline_mode(void);
+void podcast_set_offline_mode(bool on);
+
+// Auto-Delete: a downloaded episode's file goes once it has been heard, or a
+// day after. Never a favourite, never the episode in the player, never a file
+// copied onto the card by hand. [podcast] auto_delete.
+typedef enum {
+	PODCAST_AUTODELETE_OFF = 0,
+	PODCAST_AUTODELETE_PLAYED = 1,
+	PODCAST_AUTODELETE_DAY = 2,
+} podcast_autodelete_t;
+
+podcast_autodelete_t podcast_autodelete(void);
+void podcast_set_autodelete(podcast_autodelete_t mode);
 
 #endif /* PODCAST_H */

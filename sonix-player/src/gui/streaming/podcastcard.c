@@ -783,9 +783,14 @@ static void list_read(void) {
 	}
 	int n = podcastlists_snapshot(p->list, list_entries, PODCASTLIST_MAX);
 	int count = 0;
+	bool offline = podcastpage_is_offline();
 	for (int i = 0; i < n; i++) {
 		const podcastlist_entry_t *entry = &list_entries[i];
 		if (p->list == PODCASTLIST_NEW && !podcastsubs_is_followed(entry->episode.feed_id)) {
+			continue;
+		}
+		// Offline, only what plays from the card.
+		if (offline && !podcastpage_entry_local(entry)) {
 			continue;
 		}
 		episode_t *e = &p->episodes[count];
@@ -809,18 +814,35 @@ static void count_played_cb(const podcaststate_t *state, void *user) {
 	}
 }
 
-int podcastcard_new_count(void) {
+int podcastcard_list_count(int list) {
+	if (list < 0 || list >= PODCASTLIST_COUNT) {
+		return 0;
+	}
+	// The same entries the list page shows: New's of followed podcasts and not
+	// yet heard, and offline only those on the card.
+	bool offline = podcastpage_is_offline();
 	long long ids[PODCASTLIST_MAX];
 	int n = 0;
+	int count = 0;
 	podcastlist_entry_t entry;
-	for (int i = 0; n < PODCASTLIST_MAX && podcastlists_get(PODCASTLIST_NEW, i, &entry); i++) {
-		if (entry.episode.id > 0 && podcastsubs_is_followed(entry.episode.feed_id)) {
+	for (int i = 0; i < PODCASTLIST_MAX && podcastlists_get((podcastlist_t)list, i, &entry); i++) {
+		if (list == PODCASTLIST_NEW && !podcastsubs_is_followed(entry.episode.feed_id)) {
+			continue;
+		}
+		if (offline && !podcastpage_entry_local(&entry)) {
+			continue;
+		}
+		count++;
+		if (entry.episode.id > 0) {
 			ids[n++] = entry.episode.id;
 		}
 	}
+	if (list != PODCASTLIST_NEW) {
+		return count;
+	}
 	int played = 0;
 	podcaststate_for_episodes(ids, n, count_played_cb, &played);
-	return n - played;
+	return count - played;
 }
 
 // The episode of a row as an entry of the lists: what Up Next, Favourites and
@@ -1257,7 +1279,7 @@ static void refresh_hero(page_t *p) {
 		lv_obj_set_hidden(p->hero_author, !open_feed.author[0]);
 	} else {
 		refresh_counts_card(p);
-		bool online = open_show.feed_id > 0 && podcast_configured();
+		bool online = open_show.feed_id > 0 && podcast_configured() && !podcastpage_is_offline();
 		lv_obj_set_hidden(p->online_row, !online);
 	}
 	lv_obj_set_hidden(p->resume_btn, !p->has_resume);
@@ -1632,6 +1654,109 @@ static void remove_folder_if_empty(const char *folder) {
 	rmdir(folder);
 }
 
+// An episode's file off the card, with its sidecars, its state's hold on it
+// and its entries' in the lists. False when the file would not go.
+static bool delete_file(const char *path) {
+	if (remove(path) != 0) {
+		return false;
+	}
+	char side[900];
+	snprintf(side, sizeof(side), "%s.tags", path);
+	remove(side);
+	snprintf(side, sizeof(side), "%s.jpg", path);
+	remove(side);
+	podcaststate_forget(path);
+	podcastlists_forget(path);
+	return true;
+}
+
+bool podcastcard_delete_download(const char *path) {
+	if (!path || !podcastdl_owns(path) || !delete_file(path)) {
+		return false;
+	}
+	char folder[600];
+	snprintf(folder, sizeof(folder), "%.*s", (int)sizeof(folder) - 1, path);
+	char *slash = strrchr(folder, '/');
+	if (slash) {
+		*slash = '\0';
+		remove_folder_if_empty(folder);
+	}
+	return true;
+}
+
+// ---------------------------------------------------------------------------
+// unfollowing a podcast with downloads
+// ---------------------------------------------------------------------------
+
+// The podcast just unfollowed, between the question and the answer.
+static long long unfollowed_id;
+static char unfollowed_folder[600];
+
+// Its downloads: the files of its folder whose tags say they are its episodes.
+// A file copied there by hand stays, and so does the episode in the player.
+static void unfollow_delete_cb(void *user) {
+	(void)user;
+	DIR *dir = opendir(unfollowed_folder);
+	if (!dir) {
+		return;
+	}
+	char now[512] = "";
+	if (now_read(NULL)) {
+		snprintf(now, sizeof(now), "%s", now_path);
+	}
+	// Names first, deletions after: removing entries while reading the
+	// directory skips some on FAT.
+	char **paths = calloc(CARD_MAX_EPISODES, sizeof(*paths));
+	int count = 0;
+	struct dirent *de;
+	while (paths && count < CARD_MAX_EPISODES && (de = readdir(dir)) != NULL) {
+		if (!is_episode_name(de->d_name)) {
+			continue;
+		}
+		char path[900];
+		snprintf(path, sizeof(path), "%.600s/%.255s", unfollowed_folder, de->d_name);
+		long long feed = 0;
+		if (strcmp(path, now) != 0 && podcastcache_feed_id(path, &feed) && feed == unfollowed_id) {
+			paths[count] = strdup(path);
+			if (paths[count]) {
+				count++;
+			}
+		}
+	}
+	closedir(dir);
+	int deleted = 0;
+	for (int i = 0; i < count; i++) {
+		if (podcastcard_delete_download(paths[i])) {
+			deleted++;
+		}
+		free(paths[i]);
+	}
+	free(paths);
+	if (deleted > 0) {
+		sync();
+		toast_success(tr("podcast_downloads_deleted"));
+	}
+}
+
+void podcastcard_after_unfollow(long long feed_id, const char *title) {
+	int n = podcastcard_count_for_title(title);
+	if (feed_id <= 0 || n <= 0) {
+		return;
+	}
+	char name[256];
+	podcastdl_safe_name(title, "Podcast", name, sizeof(name));
+	snprintf(unfollowed_folder, sizeof(unfollowed_folder), "%s/%s", podcastdl_root(), name);
+	unfollowed_id = feed_id;
+	static char message[96];
+	if (n == 1) {
+		snprintf(message, sizeof(message), "%s", tr("podcast_one_episode"));
+	} else {
+		snprintf(message, sizeof(message), tr("podcast_episodes_2"), n);
+	}
+	confirm_show_choice("podcast_unfollow_downloads_question", message, "podcast_delete_downloads",
+						"podcast_keep_downloads", unfollow_delete_cb, NULL);
+}
+
 static void delete_confirmed(void *user) {
 	(void)user;
 	episode_t *e = menu_episode();
@@ -1639,17 +1764,10 @@ static void delete_confirmed(void *user) {
 		return;
 	}
 	page_t *p = menu_page;
-	if (remove(e->path) != 0) {
+	if (!delete_file(e->path)) {
 		toast_error(tr("card_write_failed"));
 		return;
 	}
-	char side[900];
-	snprintf(side, sizeof(side), "%s.tags", e->path);
-	remove(side);
-	snprintf(side, sizeof(side), "%s.jpg", e->path);
-	remove(side);
-	podcaststate_forget(e->path);
-	podcastlists_forget(e->path);
 	sync();
 	remove_folder_if_empty(open_show.folder);
 	p->menu_shown = -1;
@@ -1805,18 +1923,9 @@ static void delete_many_confirmed(void *user) {
 	page_t *p = &card_page;
 	int deleted = 0;
 	for (int i = 0; i < delete_pending_count; i++) {
-		const char *path = delete_pending[i];
-		if (remove(path) != 0) {
-			continue;
+		if (delete_file(delete_pending[i])) {
+			deleted++;
 		}
-		char side[900];
-		snprintf(side, sizeof(side), "%s.tags", path);
-		remove(side);
-		snprintf(side, sizeof(side), "%s.jpg", path);
-		remove(side);
-		podcaststate_forget(path);
-		podcastlists_forget(path);
-		deleted++;
 	}
 	delete_pending_free();
 	if (deleted == 0) {
@@ -2058,6 +2167,7 @@ static void corner_cb(lv_event_t *e) {
 	if (podcastsubs_is_followed(open_feed.id)) {
 		podcastsubs_unfollow(open_feed.id);
 		gui_notify_popup(tr("podcast_no_longer_following"));
+		podcastcard_after_unfollow(open_feed.id, open_feed.title);
 	} else {
 		podcastsubs_follow(&open_feed);
 		gui_notify_popup(tr("podcast_now_following"));

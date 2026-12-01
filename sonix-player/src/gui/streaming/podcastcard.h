@@ -77,7 +77,15 @@ void podcastcard_set_oldest_first(bool on);
 extern lv_obj_t *podcastcard_list_screen;
 void podcastcard_open_list(int list);
 
-// How many episodes New shows: those of followed podcasts not yet heard.
-int podcastcard_new_count(void);
+// Deletes an episode Sonix downloaded (podcastdl.h), with its sidecars, and
+// its folder once empty. False for anything else, or when it would not go.
+bool podcastcard_delete_download(const char *path);
+
+// A podcast has just been unfollowed: when it has downloads on the card, asks
+// whether to keep them or delete them.
+void podcastcard_after_unfollow(long long feed_id, const char *title);
+
+// How many episodes the page of a list shows (podcastcard_open_list()).
+int podcastcard_list_count(int list);
 
 #endif /* PODCASTCARD_H */

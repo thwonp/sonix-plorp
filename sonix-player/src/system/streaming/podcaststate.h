@@ -32,6 +32,7 @@ typedef struct {
 	double duration;					// seconds; 0 when not known yet
 	bool played;
 	long long touched;					// grows at every write: higher is more recent
+	long long heard_at;					// unix time it was heard to the end; 0 when not, or not known yet
 } podcaststate_t;
 
 // The `touched` of the episode playing now, which is newer than anything
@@ -88,6 +89,11 @@ int podcaststate_for_feed(long long feed_id, podcaststate_cb_t cb, void *user);
 // The rows of the episodes of the catalogue in `ids`, in one query: the lists
 // that mix podcasts (podcastlists.h). Ids of 0 are skipped.
 int podcaststate_for_episodes(const long long *ids, int count, podcaststate_cb_t cb, void *user);
+
+// The episodes of the catalogue heard to the end whose row names a file in
+// the Podcast folder: what Auto-Delete looks at. Those whose heard_at is not
+// known yet get the present time, when the clock knows it, from this call on.
+int podcaststate_heard_downloads(podcaststate_t *out, int max);
 
 // The episodes left halfway, most recent first: what "Continue listening"
 // offers. Returns how many were put in `out`.

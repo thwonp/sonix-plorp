@@ -51,6 +51,13 @@ static uint32_t now_ms(void) {
 	return (uint32_t)(t.tv_sec * 1000u) + (uint32_t)(t.tv_nsec / 1000000);
 }
 
+// The time of day, or 0 while the clock is still at 1970: this device loses it
+// at every power-off and gets it back from the network.
+static long long wall_clock(void) {
+	time_t now = time(NULL);
+	return now > 1600000000 ? (long long)now : 0;
+}
+
 // ---------------------------------------------------------------------------
 // the database
 // ---------------------------------------------------------------------------
@@ -111,7 +118,15 @@ static sqlite3 *connect_db(void) {
 			 "key TEXT PRIMARY KEY, path TEXT, title TEXT, show TEXT, image TEXT,"
 			 "feed_id INTEGER DEFAULT 0, episode_id INTEGER DEFAULT 0,"
 			 "position REAL DEFAULT 0, duration REAL DEFAULT 0, played INTEGER DEFAULT 0,"
-			 "touched INTEGER DEFAULT 0)");
+			 "touched INTEGER DEFAULT 0, heard_at INTEGER DEFAULT 0)");
+	// When it was heard, for Auto-Delete's day: added to databases made
+	// before it.
+	sqlite3_stmt *probe = NULL;
+	if (sqlite3_prepare_v2(db, "SELECT heard_at FROM PODCAST_EPISODES LIMIT 0", -1, &probe, NULL) == SQLITE_OK) {
+		sqlite3_finalize(probe);
+	} else {
+		exec(db, "ALTER TABLE PODCAST_EPISODES ADD COLUMN heard_at INTEGER DEFAULT 0");
+	}
 	exec(db, "CREATE INDEX IF NOT EXISTS PODCAST_EPISODES_PATH ON PODCAST_EPISODES(path)");
 	exec(db, "CREATE INDEX IF NOT EXISTS PODCAST_EPISODES_FEED ON PODCAST_EPISODES(feed_id)");
 	exec(db, "CREATE INDEX IF NOT EXISTS PODCAST_EPISODES_TOUCHED ON PODCAST_EPISODES(touched)");
@@ -151,7 +166,7 @@ static bool key_for(const char *path, long long episode_id, char *out, size_t si
 	return true;
 }
 
-static const char *const COLUMNS = "path,title,show,image,feed_id,episode_id,position,duration,played,touched";
+static const char *const COLUMNS = "path,title,show,image,feed_id,episode_id,position,duration,played,touched,heard_at";
 
 static void read_row(sqlite3_stmt *stmt, podcaststate_t *out) {
 	memset(out, 0, sizeof(*out));
@@ -169,6 +184,7 @@ static void read_row(sqlite3_stmt *stmt, podcaststate_t *out) {
 	out->duration = sqlite3_column_double(stmt, 7);
 	out->played = sqlite3_column_int(stmt, 8) != 0;
 	out->touched = (long long)sqlite3_column_int64(stmt, 9);
+	out->heard_at = (long long)sqlite3_column_int64(stmt, 10);
 }
 
 // Called with db_lock held.
@@ -191,12 +207,17 @@ static bool select_key(sqlite3 *db, const char *key, podcaststate_t *out) {
 // Called with db_lock held.
 static void upsert(sqlite3 *db, const char *key, const podcaststate_t *s) {
 	sqlite3_stmt *stmt = NULL;
+	// heard_at: the moment it became heard, kept while it stays heard, and
+	// 0 again once it is not.
 	const char *sql = "INSERT INTO PODCAST_EPISODES(key,path,title,show,image,feed_id,episode_id,position,duration,"
-					  "played,touched) VALUES(?,?,?,?,?,?,?,?,?,?,"
+					  "played,heard_at,touched) VALUES(?,?,?,?,?,?,?,?,?,?,?,"
 					  "(SELECT IFNULL(MAX(touched),0)+1 FROM PODCAST_EPISODES))"
 					  " ON CONFLICT(key) DO UPDATE SET path=excluded.path, title=excluded.title,"
 					  " show=excluded.show, image=excluded.image, feed_id=excluded.feed_id,"
 					  " episode_id=excluded.episode_id, position=excluded.position, duration=excluded.duration,"
+					  " heard_at=CASE WHEN excluded.played=0 THEN 0"
+					  " WHEN PODCAST_EPISODES.played=1 AND PODCAST_EPISODES.heard_at>0 THEN PODCAST_EPISODES.heard_at"
+					  " ELSE excluded.heard_at END,"
 					  " played=excluded.played, touched=excluded.touched";
 	if (sqlite3_prepare_v2(db, sql, -1, &stmt, NULL) != SQLITE_OK) {
 		fprintf(stderr, "podcaststate: %s\n", sqlite3_errmsg(db));
@@ -212,6 +233,7 @@ static void upsert(sqlite3 *db, const char *key, const podcaststate_t *s) {
 	sqlite3_bind_double(stmt, 8, s->position);
 	sqlite3_bind_double(stmt, 9, s->duration);
 	sqlite3_bind_int(stmt, 10, s->played ? 1 : 0);
+	sqlite3_bind_int64(stmt, 11, s->played ? (sqlite3_int64)wall_clock() : 0);
 	if (sqlite3_step(stmt) != SQLITE_DONE) {
 		fprintf(stderr, "podcaststate: write failed: %s\n", sqlite3_errmsg(db));
 	}
@@ -743,7 +765,7 @@ static int select_many(const char *where, const char *text, const char *text_end
 			while (sqlite3_step(stmt) == SQLITE_ROW) {
 				podcaststate_t s;
 				read_row(stmt, &s);
-				const char *key = (const char *)sqlite3_column_text(stmt, 10);
+				const char *key = (const char *)sqlite3_column_text(stmt, 11);
 				pthread_mutex_lock(&current_lock);
 				if (current_valid && key && strcmp(key, current_key) == 0) {
 					// The file stays the row's: the episode may be playing from
@@ -812,6 +834,48 @@ int podcaststate_for_episodes(const long long *ids, int count, podcaststate_cb_t
 	return n;
 }
 
+int podcaststate_heard_downloads(podcaststate_t *out, int max) {
+	if (!out || max <= 0 || !db_path[0]) {
+		return 0;
+	}
+	const char *root = podcastdl_root();
+	if (!root[0]) {
+		return 0;
+	}
+	char from[600];
+	char to[600];
+	snprintf(from, sizeof(from), "%s/", relative(root));
+	snprintf(to, sizeof(to), "%s0", relative(root));
+	char sql[300];
+	snprintf(sql, sizeof(sql), "SELECT %s FROM PODCAST_EPISODES WHERE played=1 AND episode_id>0 AND path>=? AND path<? LIMIT %d",
+			 COLUMNS, max);
+	long long now = wall_clock();
+	int n = 0;
+	pthread_mutex_lock(&db_lock);
+	sqlite3 *db = open_db();
+	if (db) {
+		sqlite3_stmt *stmt = NULL;
+		if (sqlite3_prepare_v2(db, sql, -1, &stmt, NULL) == SQLITE_OK) {
+			sqlite3_bind_text(stmt, 1, from, -1, SQLITE_STATIC);
+			sqlite3_bind_text(stmt, 2, to, -1, SQLITE_STATIC);
+			while (n < max && sqlite3_step(stmt) == SQLITE_ROW) {
+				read_row(stmt, &out[n++]);
+			}
+			sqlite3_finalize(stmt);
+		}
+		// Heard before the time was kept, or while the clock was wrong: from
+		// now, then.
+		if (now > 0) {
+			char stamp[200];
+			snprintf(stamp, sizeof(stamp), "UPDATE PODCAST_EPISODES SET heard_at=%lld WHERE played=1 AND heard_at=0",
+					 now);
+			exec(db, stamp);
+		}
+	}
+	pthread_mutex_unlock(&db_lock);
+	return n;
+}
+
 int podcaststate_in_progress(podcaststate_t *out, int max) {
 	if (!out || max <= 0 || !db_path[0]) {
 		return 0;
@@ -837,7 +901,7 @@ int podcaststate_in_progress(podcaststate_t *out, int max) {
 		sqlite3_stmt *stmt = NULL;
 		if (sqlite3_prepare_v2(db, sql, -1, &stmt, NULL) == SQLITE_OK) {
 			while (n < max && sqlite3_step(stmt) == SQLITE_ROW) {
-				const char *key = (const char *)sqlite3_column_text(stmt, 10);
+				const char *key = (const char *)sqlite3_column_text(stmt, 11);
 				if (key && current_copy_key[0] && strcmp(key, current_copy_key) == 0) {
 					continue; // already first, from memory
 				}

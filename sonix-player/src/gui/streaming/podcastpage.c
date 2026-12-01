@@ -180,6 +180,8 @@ typedef struct {
 	// For JOB_UPNEXT: an episode that ended handing over to the next. The
 	// player is not brought up and nothing covers the page.
 	bool stay;
+	// For JOB_UPNEXT: offline, so only what is on the card is queued.
+	bool local_only;
 } job_t;
 
 static pthread_mutex_t job_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -1898,7 +1900,7 @@ static void entry_sidecars(const podcast_episode_t *q, bool cover_now) {
 
 // On the worker: Up Next's entry `index`, moved to the top and started, from
 // where it was left. False, with result_error set, when it cannot start.
-static bool play_upnext(int index, bool stay) {
+static bool play_upnext(int index, bool stay, bool local_only) {
 	if (!upnext_scratch) {
 		upnext_scratch = malloc(sizeof(*upnext_scratch) * PODCASTLIST_MAX);
 	}
@@ -1961,7 +1963,7 @@ static bool play_upnext(int index, bool stay) {
 		}
 		char *p = upnext_paths[count];
 		if (!entry_local(e, p, sizeof(upnext_paths[0]))) {
-			if (e->episode.id <= 0 || !e->episode.enclosure[0]) {
+			if (local_only || e->episode.id <= 0 || !e->episode.enclosure[0]) {
 				continue;
 			}
 			podcastcache_path(e->episode.id, e->episode.mime, p, sizeof(upnext_paths[0]));
@@ -2082,7 +2084,7 @@ static void *worker_main(void *arg) {
 			break;
 
 		case JOB_UPNEXT:
-			play_upnext(job.index, job.stay);
+			play_upnext(job.index, job.stay, job.local_only);
 			break;
 
 		case JOB_NONE:
@@ -2154,8 +2156,10 @@ static void unfollow_cb(void *user) {
 	if (menu_row_index < 0 || menu_row_index >= list_count) {
 		return;
 	}
-	podcastsubs_unfollow(result_feeds[menu_row_index].id);
+	podcast_feed_t gone = result_feeds[menu_row_index];
+	podcastsubs_unfollow(gone.id);
 	gui_notify_popup(tr("podcast_no_longer_following"));
+	podcastcard_after_unfollow(gone.id, gone.title);
 
 	// If the followed list itself is on screen, the row has to go at once:
 	// leaving it there would mean a list that is no longer true.
@@ -2187,23 +2191,60 @@ static void row_menu_cb(lv_event_t *e) {
 // ---------------------------------------------------------------------------
 
 #define DL_POLL_MS 250
+// The most episodes waiting at once: what one choosing of a long podcast can
+// ask, and each one held here is a whole catalogue record.
+#define DL_QUEUE_MAX 300
+// Rows on the card for the episode coming down and those waiting; the rest
+// are counted under them.
+#define DL_ROWS 5
+
+typedef enum {
+	DL_WAITING,
+	DL_RUNNING,
+	DL_DONE,
+	DL_FAILED,
+	DL_CANCELLED,
+	DL_SKIPPED, // on the card already
+} dl_item_state_t;
+
+// One episode to keep, with the podcast it goes under.
+typedef struct {
+	podcast_episode_t episode;
+	char feed_title[PODCAST_TITLE_MAX];
+	char feed_author[PODCAST_AUTHOR_MAX];
+	char feed_image[PODCAST_URL_MAX];
+	dl_item_state_t state;
+} dl_item_t;
+
+typedef struct {
+	lv_obj_t *row;
+	lv_obj_t *name;
+	lv_obj_t *status;
+	int item; // into dl_queue
+} dl_row_t;
 
 static lv_obj_t *dl_veil;
 static lv_obj_t *dl_name;
 static lv_obj_t *dl_bar;
 static lv_obj_t *dl_amount;
 static lv_obj_t *dl_title;
+static lv_obj_t *dl_more;
+static dl_row_t dl_rows[DL_ROWS];
 static lv_timer_t *dl_timer;
 
-// The episodes waiting their turn: podcastdl.h keeps one at a time, so the
-// ones chosen together go down one after the other behind the same card.
-static podcast_episode_t *dl_queue;
+// The episodes to keep: podcastdl.h keeps one at a time, so they go down one
+// after the other. The card that follows them can be put away, and the queue
+// goes on underneath; Podcast settings > Downloads brings it back. More can be
+// added while it runs.
+static dl_item_t *dl_queue;
 static int dl_queue_count;
-static int dl_queue_next;
+static int dl_queue_capacity;
+static int dl_queue_running = -1; // the item coming down, or -1
 static int dl_queue_done;
 static int dl_queue_failed;
-static bool dl_queue_cancelled;
-static char dl_feed_title[PODCAST_TITLE_MAX];
+static bool dl_queue_cancelled; // all of it
+
+bool podcastpage_downloads_running(void) { return dl_queue != NULL; }
 
 static void dl_close(void) {
 	lv_timer_pause(dl_timer);
@@ -2225,34 +2266,97 @@ static void dl_paint(long long done, long long total) {
 	}
 }
 
+// How many are finished one way or another, and how many in all.
+static void dl_counts(int *finished, int *total) {
+	int f = 0, t = 0;
+	for (int i = 0; i < dl_queue_count; i++) {
+		if (dl_queue[i].state == DL_SKIPPED || dl_queue[i].state == DL_CANCELLED) {
+			continue;
+		}
+		t++;
+		if (dl_queue[i].state == DL_DONE || dl_queue[i].state == DL_FAILED) {
+			f++;
+		}
+	}
+	*finished = f;
+	*total = t;
+}
+
+// The title with where the queue is, and the rows: the episode coming down
+// first, then those waiting, each with its cross.
+static void dl_paint_list(void) {
+	int finished = 0, total = 0;
+	dl_counts(&finished, &total);
+	if (total > 1) {
+		char count[48];
+		snprintf(count, sizeof(count), tr("podcast_download_count"), finished + 1 > total ? total : finished + 1,
+				 total);
+		lv_label_set_text_fmt(dl_title, "%s \xC2\xB7 %s", tr("podcast_downloading"), count);
+	} else {
+		lv_label_set_text(dl_title, tr("podcast_downloading"));
+	}
+	if (dl_queue_running >= 0) {
+		lv_label_set_text(dl_name, dl_queue[dl_queue_running].episode.title);
+	}
+	int r = 0;
+	int more = 0;
+	for (int pass = 0; pass < 2; pass++) {
+		for (int i = 0; i < dl_queue_count; i++) {
+			dl_item_state_t st = dl_queue[i].state;
+			if ((pass == 0 && st != DL_RUNNING) || (pass == 1 && st != DL_WAITING)) {
+				continue;
+			}
+			if (r == DL_ROWS) {
+				more++;
+				continue;
+			}
+			dl_rows[r].item = i;
+			lv_label_set_text(dl_rows[r].name, dl_queue[i].episode.title);
+			lv_label_set_text(dl_rows[r].status, tr(st == DL_RUNNING ? "podcast_downloading" : "podcast_download_waiting"));
+			lv_obj_set_hidden(dl_rows[r].row, false);
+			r++;
+		}
+	}
+	for (; r < DL_ROWS; r++) {
+		dl_rows[r].item = -1;
+		lv_obj_set_hidden(dl_rows[r].row, true);
+	}
+	if (more > 0) {
+		lv_label_set_text_fmt(dl_more, tr("podcast_download_more"), more);
+	}
+	lv_obj_set_hidden(dl_more, more == 0);
+}
+
 static void dl_queue_free(void) {
 	free(dl_queue);
 	dl_queue = NULL;
 	dl_queue_count = 0;
-	dl_queue_next = 0;
+	dl_queue_capacity = 0;
+	dl_queue_running = -1;
 }
 
-// The next episode of the queue that is not on the card yet. False when none
-// is left to start.
+// The next episode waiting that is not on the card yet. False when none is
+// left to start.
 static bool dl_start_next(void) {
-	while (!dl_queue_cancelled && dl_queue_next < dl_queue_count) {
-		const podcast_episode_t *episode = &dl_queue[dl_queue_next++];
-		if (podcastdl_exists(episode, dl_feed_title)) {
+	dl_queue_running = -1;
+	for (int i = 0; !dl_queue_cancelled && i < dl_queue_count; i++) {
+		dl_item_t *item = &dl_queue[i];
+		if (item->state != DL_WAITING) {
 			continue;
 		}
-		if (!podcastdl_start(episode, dl_feed_title, browsing_author, browsing_image)) {
+		if (podcastdl_exists(&item->episode, item->feed_title)) {
+			item->state = DL_SKIPPED;
+			continue;
+		}
+		if (!podcastdl_start(&item->episode, item->feed_title, item->feed_author, item->feed_image)) {
+			item->state = DL_FAILED;
 			dl_queue_failed++;
 			continue;
 		}
-		lv_label_set_text(dl_name, episode->title);
-		if (dl_queue_count > 1) {
-			char count[48];
-			snprintf(count, sizeof(count), tr("podcast_download_count"), dl_queue_next, dl_queue_count);
-			lv_label_set_text_fmt(dl_title, "%s \xC2\xB7 %s", tr("podcast_downloading"), count);
-		} else {
-			lv_label_set_text(dl_title, tr("podcast_downloading"));
-		}
+		item->state = DL_RUNNING;
+		dl_queue_running = i;
 		dl_paint(0, 0);
+		dl_paint_list();
 		return true;
 	}
 	return false;
@@ -2287,12 +2391,19 @@ static void dl_poll_cb(lv_timer_t *timer) {
 		return;
 	}
 	podcastdl_acknowledge();
+	dl_item_t *item = dl_queue_running >= 0 ? &dl_queue[dl_queue_running] : NULL;
 	if (state == PODCASTDL_DONE) {
 		dl_queue_done++;
+		if (item) {
+			item->state = DL_DONE;
+		}
 	} else if (state == PODCASTDL_FAILED) {
 		dl_queue_failed++;
-	} else if (state == PODCASTDL_CANCELLED) {
-		dl_queue_cancelled = true;
+		if (item) {
+			item->state = DL_FAILED;
+		}
+	} else if (state == PODCASTDL_CANCELLED && item) {
+		item->state = DL_CANCELLED; // that one; the queue goes on unless all of it was
 	}
 	if (dl_start_next()) {
 		return;
@@ -2302,11 +2413,66 @@ static void dl_poll_cb(lv_timer_t *timer) {
 	dl_queue_free();
 }
 
+// The cross on a row: that episode only.
+static void dl_item_cancel_cb(lv_event_t *e) {
+	dl_row_t *row = lv_event_get_user_data(e);
+	if (!dl_queue || row->item < 0 || row->item >= dl_queue_count) {
+		return;
+	}
+	dl_item_t *item = &dl_queue[row->item];
+	if (item->state == DL_WAITING) {
+		item->state = DL_CANCELLED;
+		dl_paint_list();
+	} else if (item->state == DL_RUNNING) {
+		podcastdl_cancel();
+		lv_label_set_text(row->status, tr("podcast_download_cancelling"));
+	}
+}
+
 static void dl_cancel_cb(lv_event_t *e) {
 	(void)e;
 	dl_queue_cancelled = true;
+	for (int i = 0; i < dl_queue_count; i++) {
+		if (dl_queue[i].state == DL_WAITING) {
+			dl_queue[i].state = DL_CANCELLED;
+		}
+	}
 	podcastdl_cancel();
 	lv_label_set_text(dl_amount, tr("podcast_download_cancelling"));
+}
+
+// Out of sight; the queue goes on.
+static void dl_hide_cb(lv_event_t *e) {
+	(void)e;
+	lv_obj_set_hidden(dl_veil, true);
+}
+
+void podcastpage_show_downloads(void) {
+	if (!dl_queue) {
+		toast_plain(tr("podcast_no_downloads"));
+		return;
+	}
+	lv_obj_set_style_bg_color(dl_bar, theme()->accent, LV_PART_INDICATOR);
+	dl_paint_list();
+	lv_obj_set_hidden(dl_veil, false);
+	lv_obj_move_foreground(dl_veil);
+}
+
+static lv_obj_t *dl_button(lv_obj_t *parent, const char *text, lv_event_cb_t cb) {
+	lv_obj_t *button = lv_btn_create(parent);
+	lv_obj_set_height(button, 56);
+	lv_obj_set_flex_grow(button, 1);
+	lv_obj_set_style_radius(button, LV_RADIUS_CIRCLE, 0);
+	lv_obj_set_style_shadow_width(button, 0, 0);
+	lv_obj_set_style_border_width(button, 0, 0);
+	lv_obj_set_style_bg_color(button, theme()->surface_pressed, 0);
+	lv_obj_add_event_cb(button, cb, LV_EVENT_CLICKED, NULL);
+	lv_obj_t *label = lv_label_create(button);
+	lv_label_set_text(label, tr(text));
+	lv_obj_set_style_text_font(label, &font_ui_22, 0);
+	lv_obj_set_style_text_color(label, theme()->text_primary, 0);
+	lv_obj_center(label);
+	return button;
 }
 
 static void dl_build(gui_config_t *cfg) {
@@ -2357,69 +2523,143 @@ static void dl_build(gui_config_t *cfg) {
 	lv_obj_add_style(dl_amount, &theme_style_text_dim, 0);
 	lv_obj_set_style_text_font(dl_amount, &font_ui_18, 0);
 
-	lv_obj_t *cancel = lv_btn_create(card);
-	lv_obj_set_size(cancel, lv_pct(100), 56);
-	lv_obj_set_style_radius(cancel, LV_RADIUS_CIRCLE, 0);
-	lv_obj_set_style_shadow_width(cancel, 0, 0);
-	lv_obj_set_style_border_width(cancel, 0, 0);
-	lv_obj_set_style_bg_color(cancel, theme()->surface_pressed, 0);
-	lv_obj_add_event_cb(cancel, dl_cancel_cb, LV_EVENT_CLICKED, NULL);
-	lv_obj_t *cancel_label = lv_label_create(cancel);
-	lv_label_set_text(cancel_label, tr("cancel"));
-	lv_obj_set_style_text_font(cancel_label, &font_ui_22, 0);
-	lv_obj_set_style_text_color(cancel_label, theme()->text_primary, 0);
-	lv_obj_center(cancel_label);
+	// The queue, a row an episode with its own cross.
+	for (int r = 0; r < DL_ROWS; r++) {
+		dl_row_t *row = &dl_rows[r];
+		row->item = -1;
+		row->row = lv_obj_create(card);
+		lv_obj_remove_style_all(row->row);
+		lv_obj_set_size(row->row, lv_pct(100), LV_SIZE_CONTENT);
+		lv_obj_set_style_pad_column(row->row, 10, 0);
+		lv_obj_set_scrollable(row->row, false);
+		lv_obj_set_flex_flow(row->row, LV_FLEX_FLOW_ROW);
+		lv_obj_set_flex_align(row->row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+
+		lv_obj_t *texts = lv_obj_create(row->row);
+		lv_obj_remove_style_all(texts);
+		lv_obj_set_flex_grow(texts, 1);
+		lv_obj_set_height(texts, LV_SIZE_CONTENT);
+		lv_obj_set_flex_flow(texts, LV_FLEX_FLOW_COLUMN);
+		row->name = lv_label_create(texts);
+		lv_label_set_long_mode(row->name, LV_LABEL_LONG_DOT);
+		lv_obj_set_width(row->name, lv_pct(100));
+		lv_obj_set_height(row->name, lv_font_get_line_height(&font_ui_18));
+		lv_obj_add_style(row->name, &theme_style_text, 0);
+		lv_obj_set_style_text_font(row->name, &font_ui_18, 0);
+		row->status = lv_label_create(texts);
+		lv_obj_add_style(row->status, &theme_style_text_dim, 0);
+		lv_obj_set_style_text_font(row->status, &font_ui_16, 0);
+
+		lv_obj_t *cancel = lv_btn_create(row->row);
+		lv_obj_set_size(cancel, 44, 44);
+		lv_obj_set_style_bg_opa(cancel, LV_OPA_TRANSP, 0);
+		lv_obj_set_style_border_width(cancel, 0, 0);
+		lv_obj_set_style_shadow_width(cancel, 0, 0);
+		lv_obj_set_style_pad_all(cancel, 0, 0);
+		lv_obj_add_event_cb(cancel, dl_item_cancel_cb, LV_EVENT_CLICKED, row);
+		lv_obj_t *cross = lv_image_create(cancel);
+		lv_image_set_src(cross, &icon_close);
+		lv_obj_add_style(cross, &theme_style_icon, 0);
+		lv_obj_set_style_image_recolor_opa(cross, LV_OPA_COVER, 0);
+		lv_obj_center(cross);
+		lv_obj_set_hidden(row->row, true);
+	}
+	dl_more = lv_label_create(card);
+	lv_obj_add_style(dl_more, &theme_style_text_dim, 0);
+	lv_obj_set_style_text_font(dl_more, &font_ui_16, 0);
+	lv_obj_set_hidden(dl_more, true);
+
+	lv_obj_t *buttons = lv_obj_create(card);
+	lv_obj_remove_style_all(buttons);
+	lv_obj_set_size(buttons, lv_pct(100), LV_SIZE_CONTENT);
+	lv_obj_set_style_pad_column(buttons, 12, 0);
+	lv_obj_set_flex_flow(buttons, LV_FLEX_FLOW_ROW);
+	dl_button(buttons, "podcast_download_hide", dl_hide_cb);
+	dl_button(buttons, "podcast_download_cancel_all", dl_cancel_cb);
 
 	dl_timer = lv_timer_create(dl_poll_cb, DL_POLL_MS, NULL);
 	lv_timer_pause(dl_timer);
 }
 
-// The episodes `episodes` into the folder of `feed_title`, one after the other
-// behind the same card.
-static void download_episodes(const podcast_episode_t *episodes, int count, const char *feed_title) {
+// The episodes `episodes` into the folder of `feed_title`, behind what is
+// already waiting.
+static void download_episodes(const podcast_episode_t *episodes, int count, const char *feed_title,
+							  const char *feed_author, const char *feed_image) {
 	if (!episodes || count <= 0) {
 		return;
 	}
-	// One queue at a time: while it runs, its card covers the page.
-	if (dl_queue || podcastdl_busy()) {
+	bool fresh = dl_queue == NULL;
+	if (fresh && podcastdl_busy()) {
 		toast_error(tr("podcast_download_failed"));
 		return;
 	}
-	dl_queue = calloc((size_t)count, sizeof(*dl_queue));
+	int added = 0;
+	bool all_there = true;
+	for (int i = 0; i < count; i++) {
+		if (podcastdl_exists(&episodes[i], feed_title)) {
+			continue;
+		}
+		all_there = false;
+		bool queued = false;
+		for (int k = 0; k < dl_queue_count && !queued; k++) {
+			queued = dl_queue[k].episode.id == episodes[i].id &&
+					 (dl_queue[k].state == DL_WAITING || dl_queue[k].state == DL_RUNNING);
+		}
+		if (queued) {
+			continue;
+		}
+		if (dl_queue_count >= DL_QUEUE_MAX) {
+			break;
+		}
+		if (dl_queue_count == dl_queue_capacity) {
+			int grown = dl_queue_capacity ? dl_queue_capacity * 2 : 8;
+			if (grown > DL_QUEUE_MAX) {
+				grown = DL_QUEUE_MAX;
+			}
+			dl_item_t *bigger = realloc(dl_queue, (size_t)grown * sizeof(*bigger));
+			if (!bigger) {
+				break;
+			}
+			dl_queue = bigger;
+			dl_queue_capacity = grown;
+		}
+		dl_item_t *item = &dl_queue[dl_queue_count++];
+		memset(item, 0, sizeof(*item));
+		item->episode = episodes[i];
+		snprintf(item->feed_title, sizeof(item->feed_title), "%s", feed_title ? feed_title : "");
+		snprintf(item->feed_author, sizeof(item->feed_author), "%s", feed_author ? feed_author : "");
+		snprintf(item->feed_image, sizeof(item->feed_image), "%s", feed_image ? feed_image : "");
+		item->state = DL_WAITING;
+		added++;
+	}
+	if (all_there) {
+		toast_plain(tr(count == 1 ? "podcast_already_downloaded" : "podcast_all_already_downloaded"));
+		return;
+	}
+	if (!fresh) {
+		// Behind the queue running: it says so, and the card shows it.
+		if (added > 0) {
+			toast_success(tr("podcast_download_queued"));
+		}
+		podcastpage_show_downloads();
+		return;
+	}
 	if (!dl_queue) {
 		toast_error(tr("podcast_download_failed"));
 		return;
 	}
-	dl_queue_count = 0;
-	bool all_there = true;
-	for (int i = 0; i < count; i++) {
-		dl_queue[dl_queue_count] = episodes[i];
-		all_there = all_there && podcastdl_exists(&dl_queue[dl_queue_count], feed_title);
-		dl_queue_count++;
-	}
-	snprintf(dl_feed_title, sizeof(dl_feed_title), "%s", feed_title ? feed_title : "");
-	dl_queue_next = 0;
 	dl_queue_done = 0;
 	dl_queue_failed = 0;
 	dl_queue_cancelled = false;
-	if (dl_queue_count > 0 && all_there) {
-		toast_plain(tr(dl_queue_count == 1 ? "podcast_already_downloaded" : "podcast_all_already_downloaded"));
-		dl_queue_free();
-		return;
-	}
 	if (!dl_start_next()) {
 		toast_error(tr("podcast_download_failed"));
 		dl_queue_free();
 		return;
 	}
-
-	// Theme colours are read at every opening: the card is built once.
-	lv_obj_set_style_bg_color(dl_bar, theme()->accent, LV_PART_INDICATOR);
-	lv_obj_set_hidden(dl_veil, false);
-	lv_obj_move_foreground(dl_veil);
 	power_hold_screen_on(true);
 	lv_timer_reset(dl_timer);
 	lv_timer_resume(dl_timer);
+	podcastpage_show_downloads();
 }
 
 void podcastpage_feed_download_many(const int *indices, int count, const char *feed_title) {
@@ -2437,7 +2677,7 @@ void podcastpage_feed_download_many(const int *indices, int count, const char *f
 			episodes[n++] = result_episodes[indices[i]];
 		}
 	}
-	download_episodes(episodes, n, feed_title);
+	download_episodes(episodes, n, feed_title, browsing_author, browsing_image);
 	free(episodes);
 }
 
@@ -2449,21 +2689,8 @@ void podcastpage_download_entry(const podcastlist_entry_t *entry) {
 	if (!entry || entry->episode.id <= 0 || !entry->episode.enclosure[0]) {
 		return;
 	}
-	// The folder is the podcast's, with its artwork: the entry's is what is
-	// known. The one download starts here and now, so the podcast being
-	// browsed gets its own back straight after.
-	static char author[PODCAST_AUTHOR_MAX];
-	static char image[PODCAST_URL_MAX];
-	long long feed_id = browsing_feed_id;
-	snprintf(author, sizeof(author), "%s", browsing_author);
-	snprintf(image, sizeof(image), "%s", browsing_image);
-	browsing_feed_id = entry->episode.feed_id;
-	browsing_author[0] = '\0';
-	snprintf(browsing_image, sizeof(browsing_image), "%.*s", (int)sizeof(browsing_image) - 1, entry->episode.image);
-	download_episodes(&entry->episode, 1, entry->episode.feed_title);
-	browsing_feed_id = feed_id;
-	snprintf(browsing_author, sizeof(browsing_author), "%s", author);
-	snprintf(browsing_image, sizeof(browsing_image), "%s", image);
+	// The folder is the podcast's, with its artwork: the entry's is what is known.
+	download_episodes(&entry->episode, 1, entry->episode.feed_title, "", entry->episode.image);
 }
 
 // ---------------------------------------------------------------------------
@@ -2510,6 +2737,17 @@ void podcastpage_entry_from_state(const podcaststate_t *state, podcastlist_entry
 	}
 }
 
+// The catalogue and the feeds can be asked: keys, a network, and not Offline
+// Mode.
+static bool catalogue_reachable(void) { return podcast_configured() && network_up() && !podcast_offline_mode(); }
+
+bool podcastpage_is_offline(void) { return !catalogue_reachable(); }
+
+bool podcastpage_entry_local(const podcastlist_entry_t *entry) {
+	char path[512];
+	return entry && entry_local(entry, path, sizeof(path));
+}
+
 // Up Next's entry `index` to the worker. `stay`: an episode that ended handing
 // over, with no veil and no player brought up.
 static void upnext_run(int index, bool stay, bool needs_network) {
@@ -2517,6 +2755,7 @@ static void upnext_run(int index, bool stay, bool needs_network) {
 	job.kind = JOB_UPNEXT;
 	job.index = index;
 	job.stay = stay;
+	job.local_only = !catalogue_reachable();
 	if (stay || !needs_network) {
 		start_worker();
 		submit(&job);
@@ -2526,7 +2765,6 @@ static void upnext_run(int index, bool stay, bool needs_network) {
 	}
 }
 
-static bool catalogue_reachable(void) { return podcast_configured() && network_up(); }
 
 void podcastpage_play_entry(const podcastlist_entry_t *entry) {
 	if (!entry) {
@@ -2539,7 +2777,7 @@ void podcastpage_play_entry(const podcastlist_entry_t *entry) {
 		return;
 	}
 	if (!here && !catalogue_reachable()) {
-		toast_error(tr("enable_wi_fi_first"));
+		toast_error(tr(podcast_offline_mode() ? "podcast_offline_not_downloaded" : "enable_wi_fi_first"));
 		return;
 	}
 	if (!podcastlists_put(PODCASTLIST_UPNEXT, entry, 0)) {
@@ -2706,7 +2944,9 @@ static void refresh_pills(void) {
 
 static void offline_banner_cb(lv_event_t *e) {
 	(void)e;
-	if (podcast_configured() && !network_up()) {
+	if (podcast_offline_mode()) {
+		switch_screen(settings_screen); // where it is switched off
+	} else if (podcast_configured() && !network_up()) {
 		switch_screen(wifisettings_screen);
 	}
 }
@@ -2882,7 +3122,7 @@ static void refresh_lists_rows(void) {
 		return;
 	}
 	for (int i = 0; i < PODCASTLIST_COUNT; i++) {
-		int n = i == PODCASTLIST_NEW ? podcastcard_new_count() : podcastlists_count((podcastlist_t)i);
+		int n = podcastcard_list_count(i);
 		if (i == PODCASTLIST_NEW && n == 0 && podcastpage_new_refreshing()) {
 			lv_label_set_text(lists_count[i], "\xE2\x80\xA6"); // still being read
 		} else {
@@ -3697,7 +3937,7 @@ static bool refresh_notes(void) {
 	// Without the keys or the network the catalogue is out of reach, but the
 	// podcasts on the card are not: the page stays, on those, with a line
 	// saying what is missing.
-	offline = !podcast_configured() || !note_network_up;
+	offline = !podcast_configured() || !note_network_up || podcast_offline_mode();
 	refresh_corner_buttons();
 
 	// Without a card there is nothing at all: even an episode streamed from the
@@ -3743,10 +3983,87 @@ static void refresh_page_state(void) {
 	refresh_listening();
 }
 
+// ---------------------------------------------------------------------------
+// Auto-Delete
+//
+// When Podcasts opens -- network or not -- and on Check for Updates, never on
+// a timer: the downloads heard to the end go, or those heard a day ago. Not the
+// episode in the player, not a favourite, and only Sonix's own downloads: a
+// file copied onto the card by hand is never an episode of the catalogue.
+// ---------------------------------------------------------------------------
+
+#define AUTODELETE_MAX 200
+#define AUTODELETE_EVERY_SECS (5 * 60)
+#define AUTODELETE_DAY_SECS (24 * 3600)
+
+static void autodelete_sweep(bool force) {
+	podcast_autodelete_t mode = podcast_autodelete();
+	if (mode == PODCAST_AUTODELETE_OFF || !gui_card_available()) {
+		return;
+	}
+	struct timespec t;
+	clock_gettime(CLOCK_MONOTONIC, &t);
+	static long last;
+	if (!force && last && (long)t.tv_sec - last < AUTODELETE_EVERY_SECS) {
+		return;
+	}
+	last = (long)t.tv_sec ? (long)t.tv_sec : 1;
+
+	podcaststate_t *rows = malloc(sizeof(*rows) * AUTODELETE_MAX);
+	if (!rows) {
+		return;
+	}
+	int n = podcaststate_heard_downloads(rows, AUTODELETE_MAX);
+	static device_state_t now;
+	device_state_get(&now);
+	long long now_id = now.current_file[0] ? podcastcache_episode_id(now.current_file) : 0;
+	time_t clock_now = time(NULL);
+	bool clock_known = clock_now > 1600000000;
+	int gone = 0;
+	for (int i = 0; i < n; i++) {
+		const podcaststate_t *r = &rows[i];
+		if (!r->path[0] || !podcastdl_owns(r->path) || access(r->path, F_OK) != 0) {
+			continue;
+		}
+		if (strcmp(r->path, now.current_file) == 0 || (now_id > 0 && now_id == r->episode_id)) {
+			continue;
+		}
+		if (podcastlists_is_favourite(r->episode_id, r->path)) {
+			continue;
+		}
+		if (mode == PODCAST_AUTODELETE_DAY &&
+			(!clock_known || r->heard_at <= 0 || (long long)clock_now - r->heard_at < AUTODELETE_DAY_SECS)) {
+			continue;
+		}
+		// Its own tags must say it is that episode: a download, not a copy.
+		if (podcastcache_episode_id(r->path) != r->episode_id) {
+			continue;
+		}
+		if (podcastcard_delete_download(r->path)) {
+			gone++;
+		}
+	}
+	free(rows);
+	if (gone > 0) {
+		sync();
+		fprintf(stderr, "podcast: auto-deleted %d heard downloads\n", gone);
+		if (list_kind == JOB_CARD && lv_screen_active() == podcast_screen) {
+			show_card_now();
+		}
+	}
+}
+
 static void page_loaded_cb(lv_event_t *e) {
 	(void)e;
 	states_seen = podcaststate_revision();
+	// Said once a run, the first time in: the section looks offline on purpose.
+	static bool offline_told;
+	if (podcast_offline_mode() && !offline_told) {
+		offline_told = true;
+		toast_plain(tr("podcast_offline_mode"));
+	}
 	refresh_page_state();
+	autodelete_sweep(false);
 }
 
 // What has been heard changes under the page while the player sits over it as
@@ -3939,12 +4256,37 @@ static void build_controls_page(gui_config_t *cfg) {
 }
 
 static lv_obj_t *stop_episode_switch;
+static lv_obj_t *offline_switch;
+static lv_obj_t *downloads_value;
+static lv_obj_t *autodelete_pill[3];
 static settingsrow_duration_t sleep_row;
 static lv_obj_t *order_pill[2];
 static lv_obj_t *margin_pill[3];
 static const int MARGIN_VALUES[3] = {30, 60, 120};
 
 static void refresh_settings_rows(void) {
+	if (offline_switch) {
+		if (podcast_offline_mode()) {
+			lv_obj_add_state(offline_switch, LV_STATE_CHECKED);
+		} else {
+			lv_obj_remove_state(offline_switch, LV_STATE_CHECKED);
+		}
+	}
+	if (downloads_value) {
+		int finished = 0, total = 0;
+		if (dl_queue) {
+			dl_counts(&finished, &total);
+			lv_label_set_text_fmt(downloads_value, tr("podcast_download_count"), finished, total);
+		} else {
+			lv_label_set_text(downloads_value, tr("podcast_downloads_none"));
+		}
+	}
+	podcast_autodelete_t mode = podcast_autodelete();
+	for (int i = 0; i < 3; i++) {
+		if (autodelete_pill[i]) {
+			settingsrow_pill_active(autodelete_pill[i], (int)mode == i);
+		}
+	}
 	if (stop_episode_switch) {
 		if (podcast_stop_at_episode_end()) {
 			lv_obj_add_state(stop_episode_switch, LV_STATE_CHECKED);
@@ -3997,6 +4339,35 @@ static void settings_rows_loaded_cb(lv_event_t *e) {
 	refresh_settings_rows();
 }
 
+// Offline Mode: the page falls into the state it has with no network. Off
+// again with a network, the feeds are read at once.
+static void offline_mode_cb(lv_event_t *e) {
+	bool on = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED);
+	podcast_set_offline_mode(on);
+	refresh_notes();
+	if (!on && catalogue_reachable()) {
+		podcastpage_new_refresh(true);
+	}
+}
+
+static void check_updates_cb(lv_event_t *e) {
+	(void)e;
+	podcastpage_check_for_updates();
+}
+
+static void downloads_row_cb(lv_event_t *e) {
+	(void)e;
+	podcastpage_show_downloads();
+}
+
+static void autodelete_cb(lv_event_t *e) {
+	if (switcher_back_drag_active()) {
+		return;
+	}
+	podcast_set_autodelete((podcast_autodelete_t)(intptr_t)lv_event_get_user_data(e));
+	refresh_settings_rows();
+}
+
 static void stop_episode_cb(lv_event_t *e) {
 	podcast_set_stop_at_episode_end(lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED));
 }
@@ -4017,6 +4388,19 @@ static void build_settings_page(gui_config_t *cfg) {
 
 	settings_screen = lv_obj_create(NULL);
 	lv_obj_t *container = settingsrow_page(settings_screen, cfg, "podcast_settings");
+
+	// What the section may ask of the network, first.
+	settingsrow_toggle(container, "podcast_offline_mode", &offline_switch, offline_mode_cb);
+	settingsrow_action(container, "podcast_check_for_updates", check_updates_cb, NULL);
+	settingsrow_add(container, "podcast_downloads", &downloads_value, downloads_row_cb, NULL);
+	lv_obj_t *autodelete_pills = NULL;
+	settingsrow_pills(container, "podcast_auto_delete", &autodelete_pills);
+	autodelete_pill[PODCAST_AUTODELETE_OFF] =
+		settingsrow_pill(autodelete_pills, "podcast_auto_delete_off", PODCAST_AUTODELETE_OFF, autodelete_cb);
+	autodelete_pill[PODCAST_AUTODELETE_PLAYED] =
+		settingsrow_pill(autodelete_pills, "podcast_auto_delete_played", PODCAST_AUTODELETE_PLAYED, autodelete_cb);
+	autodelete_pill[PODCAST_AUTODELETE_DAY] =
+		settingsrow_pill(autodelete_pills, "podcast_auto_delete_day", PODCAST_AUTODELETE_DAY, autodelete_cb);
 
 	settingsrow_add(container, "change_controls", NULL, switch_screen_cb, controls_screen);
 	settingsrow_toggle(container, "podcast_stop_at_end_of_episode", &stop_episode_switch, stop_episode_cb);
@@ -4185,9 +4569,12 @@ typedef struct {
 	podcastlist_entry_t fresh[PODCASTLIST_MAX];
 	int fresh_count; // -1 when no feed answered: the list stays as it was
 	podcast_episode_t episodes[NEW_PER_FEED];
+	podcast_feed_t read; // a feed's record as read, copied into feeds[] when it answered
+	bool answered[PODCASTSUBS_MAX];
 } new_job_t;
 
 static bool new_running;
+static bool new_announce; // Check for Updates asked: a toast says when it is done
 static bool new_ever;
 static long new_started_at;
 static int new_subs_seen;
@@ -4235,8 +4622,28 @@ static void new_done_cb(void *user) {
 	if (job->fresh_count >= 0) {
 		podcastlists_replace(PODCASTLIST_NEW, job->fresh, job->fresh_count);
 	}
+	// The followed podcasts take in what their feeds said, and their rows with
+	// them when they are on screen.
+	bool any = false;
+	for (int f = 0; f < job->feed_count; f++) {
+		if (job->answered[f] && podcastsubs_is_followed(job->feeds[f].id)) {
+			podcastsubs_update(&job->feeds[f]);
+			any = true;
+		}
+	}
+	if (new_announce) {
+		new_announce = false;
+		if (job->fresh_count < 0) {
+			toast_error(tr("podcast_updates_failed"));
+		} else {
+			toast_success(tr("podcast_updates_checked"));
+		}
+	}
 	free(job);
 	new_running = false;
+	if (any) {
+		backfill_finished_cb(NULL);
+	}
 	refresh_listening();
 }
 
@@ -4247,7 +4654,7 @@ static void *new_main(void *arg) {
 	int answered = 0;
 	for (int f = 0; f < job->feed_count; f++) {
 		const podcast_feed_t *feed = &job->feeds[f];
-		int n = podcast_newest_episodes(feed->id, job->episodes, NEW_PER_FEED);
+		int n = podcast_newest_episodes(feed->id, job->episodes, NEW_PER_FEED, &job->read);
 		if (n < 0) {
 			for (int i = 0; i < job->old_count; i++) {
 				if (job->old[i].episode.feed_id == feed->id) {
@@ -4257,6 +4664,10 @@ static void *new_main(void *arg) {
 			continue;
 		}
 		answered++;
+		// The podcast's own record, fresh: how many episodes, its artwork.
+		job->read.id = feed->id;
+		job->feeds[f] = job->read;
+		job->answered[f] = true;
 		for (int i = 0; i < n; i++) {
 			podcast_episode_t *e = &job->episodes[i];
 			podcaststate_t state;
@@ -4295,7 +4706,7 @@ void podcastpage_new_refresh(bool force) {
 	if (!force && new_ever && now - new_started_at < NEW_EVERY_SECS && subs == new_subs_seen) {
 		return;
 	}
-	new_job_t *job = malloc(sizeof(*job));
+	new_job_t *job = calloc(1, sizeof(*job));
 	if (!job) {
 		return;
 	}
@@ -4316,6 +4727,24 @@ void podcastpage_new_refresh(bool force) {
 }
 
 bool podcastpage_new_refreshing(void) { return new_running; }
+
+void podcastpage_check_for_updates(void) {
+	if (!catalogue_reachable()) {
+		toast_error(tr(podcast_offline_mode() ? "podcast_offline_mode" : "enable_wi_fi_first"));
+		return;
+	}
+	if (podcastsubs_count() == 0) {
+		toast_plain(tr("podcast_none_followed"));
+		autodelete_sweep(true);
+		return;
+	}
+	podcastpage_new_refresh(true);
+	if (new_running) {
+		new_announce = true;
+		toast_plain(tr("podcast_new_checking"));
+	}
+	autodelete_sweep(true);
+}
 
 bool podcastpage_open_feed(long long feed_id, const char *title) {
 	if (feed_id <= 0 || !podcast_configured()) {

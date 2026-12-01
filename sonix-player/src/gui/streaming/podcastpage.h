@@ -101,6 +101,22 @@ bool podcastpage_episode_finished(const char *path, bool go_on);
 void podcastpage_new_refresh(bool force);
 bool podcastpage_new_refreshing(void);
 
+// Check for Updates: New and the followed podcasts read again now, with a toast
+// when it is done, and Auto-Delete's sweep.
+void podcastpage_check_for_updates(void);
+
+// Whether the catalogue and the feeds are out of reach -- no keys, no network,
+// or Offline Mode -- so only what is on the card can be listed and played.
+bool podcastpage_is_offline(void);
+
+// Whether an entry plays from the card, without the network.
+bool podcastpage_entry_local(const podcastlist_entry_t *entry);
+
+// The download queue: its card with every episode waiting, or a toast when
+// there is none.
+void podcastpage_show_downloads(void);
+bool podcastpage_downloads_running(void);
+
 // The cover at the head of a podcast's page, from its address.
 void podcastpage_hero_request(const char *url, int size);
 bool podcastpage_hero_take(cover_image_t *out, bool *finished);

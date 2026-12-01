@@ -672,7 +672,7 @@ int podcastrss_episodes(long long feed_id, podcast_episode_t *out, int max, int 
 	return n;
 }
 
-int podcastrss_episodes_uncached(long long feed_id, podcast_episode_t *out, int max) {
+int podcastrss_episodes_uncached(long long feed_id, podcast_episode_t *out, int max, podcast_feed_t *feed_out) {
 	if (!out || max <= 0) {
 		return -1;
 	}
@@ -688,6 +688,9 @@ int podcastrss_episodes_uncached(long long feed_id, podcast_episode_t *out, int 
 	int n = fresh.count < max ? fresh.count : max;
 	if (n > 0) {
 		memcpy(out, fresh.episodes, sizeof(*out) * (size_t)n);
+	}
+	if (feed_out) {
+		*feed_out = fresh.feed;
 	}
 	free(fresh.episodes);
 	return n;

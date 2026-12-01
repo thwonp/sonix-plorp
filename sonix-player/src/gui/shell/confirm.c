@@ -193,9 +193,20 @@ void confirm_show(const char *title, const char *message, const char *ok_text, v
 	if (cancel_btn) {
 		lv_obj_set_hidden(cancel_btn, false);
 	}
+	if (cancel_label) {
+		lv_label_set_text(cancel_label, tr("cancel"));
+	}
 
 	lv_obj_set_hidden(veil, false);
 	lv_obj_move_foreground(veil);
+}
+
+void confirm_show_choice(const char *title, const char *message, const char *ok_text, const char *cancel_text,
+						 void (*on_ok)(void *user), void *user) {
+	confirm_show(title, message, ok_text, on_ok, user);
+	if (cancel_label && cancel_text && cancel_text[0]) {
+		lv_label_set_text(cancel_label, tr(cancel_text));
+	}
 }
 
 void confirm_notice(const char *title, const char *message) {

@@ -44,6 +44,7 @@
 #include "src/system/library/lyrics.h"
 #include "src/system/device/led.h"
 #include "src/system/playback/playlist.h"
+#include "src/gui/streaming/podcastcard.h"
 #include "src/gui/streaming/podcastpage.h"
 #include "src/system/streaming/podcast.h"
 #include "src/system/streaming/podcastcache.h"
@@ -3840,6 +3841,7 @@ static void fav_btn_event_cb(lv_event_t *e) {
 	if (podcast_current_feed(&feed_id, &feed)) {
 		if (podcastsubs_is_followed(feed_id)) {
 			podcastsubs_unfollow(feed_id);
+			podcastcard_after_unfollow(feed_id, feed.title);
 		} else {
 			podcastsubs_follow(&feed);
 		}

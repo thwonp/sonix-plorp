@@ -283,13 +283,13 @@ int podcast_episodes(long long feed_id, podcast_episode_t *out, int max) {
 	return podcastrss_episodes(feed_id, out, max, &last_raw_count);
 }
 
-int podcast_newest_episodes(long long feed_id, podcast_episode_t *out, int max) {
+int podcast_newest_episodes(long long feed_id, podcast_episode_t *out, int max, podcast_feed_t *feed_out) {
 	if (feed_id <= 0 || !out || max <= 0 || !podcastrss_is_id(feed_id)) {
 		set_error(tr("podcast_gone"));
 		return -1;
 	}
 	rss_find(feed_id);
-	return podcastrss_episodes_uncached(feed_id, out, max);
+	return podcastrss_episodes_uncached(feed_id, out, max, feed_out);
 }
 
 bool podcast_feed(long long feed_id, podcast_feed_t *out) {
@@ -382,3 +382,21 @@ double podcast_speed(void) { return (double)podcast_speed_permille() / 1000.0; }
 bool podcast_stop_at_episode_end(void) { return config_get_int("podcast", "stop_episode_end", 0) != 0; }
 
 void podcast_set_stop_at_episode_end(bool on) { config_set_int("podcast", "stop_episode_end", on ? 1 : 0); }
+
+bool podcast_offline_mode(void) { return config_get_int("podcast", "offline_mode", 0) != 0; }
+
+void podcast_set_offline_mode(bool on) {
+	config_set_int("podcast", "offline_mode", on ? 1 : 0);
+	config_save();
+}
+
+podcast_autodelete_t podcast_autodelete(void) {
+	long value = config_get_int("podcast", "auto_delete", PODCAST_AUTODELETE_OFF);
+	return value == PODCAST_AUTODELETE_PLAYED || value == PODCAST_AUTODELETE_DAY ? (podcast_autodelete_t)value
+																				   : PODCAST_AUTODELETE_OFF;
+}
+
+void podcast_set_autodelete(podcast_autodelete_t mode) {
+	config_set_int("podcast", "auto_delete", (int)mode);
+	config_save();
+}
