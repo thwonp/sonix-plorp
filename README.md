@@ -1,36 +1,41 @@
-﻿# Sonix Player
+# Sonix Plorp
+
+Sonix Plorp is a fork of [Sonix Player](https://github.com/Tartarus6/sonix-player)
+for the **HiBy R1**. It adds what the Muse+ player of plorpOS has:
+
+- **Jellyfin** and **Plex** music, streamed or downloaded
+- **Audiobookshelf** books, with your place kept in sync
+- **Tailscale**, to reach those servers away from home
+- more **podcast** features: New, Up Next, favourite episodes, auto-delete,
+  offline mode, a timeline, and Apple's catalogue (no API keys needed)
+
+Tidal and Qobuz are left out. Everything it can do is in
+**[FEATURES.md](FEATURES.md)**.
 
 > [!Note]
-> Huge thanks for Jepl4r/M4ttia for being the one to start this project!
-
-A replacement player for the **HiBy R3 Pro II** and the **HiBy R1**, written on
-LVGL.
-
-Everything it can do is in **[FEATURES.md](FEATURES.md)**.
+> Thanks to Jepl4r/M4ttia, who started Sonix, and to Tartarus6 and everyone who
+> builds it.
 
 ## Install
 
-1. Download the firmware for your player from the
-   **[latest release](https://github.com/Tartarus6/sonix-player/releases/latest)**:
-   `r3proii.upt` for the R3 Pro II, `r1.upt` for the R1. **Never the other
-   one**: the update does not check which player it is given.
+1. Download `r1.upt` from the
+   **[latest release](https://github.com/thwonp/sonix-plorp/releases/latest)**.
+   It is for the R1 only.
 2. Charge the player **above 30%**.
-3. Copy the `.upt` file to the **root of the microSD card** and put the card
-   in the player.
+3. Copy `r1.upt` to the **root of the microSD card** and put the card in the
+   player.
 4. Start the update:
-   - **from the stock firmware** - use its firmware update from the microSD
-     card.
-   - **from Sonix Player** - Settings > System > Update firmware > From SD
-     card.
+   - **from the stock firmware or Sonix** - its firmware update from the
+     microSD card.
+   - **from Sonix Plorp** - Settings > System > Update firmware > From SD card.
 5. Let it flash: it says "Upgrading...", then "Succeeded", and reboots by
    itself.
 
-Once Sonix Player is installed, later versions can be installed straight from
-the player: Settings > System > Update firmware > Via internet downloads the
-right file from the latest release by itself.
+Later versions install from the player: Settings > System > Update firmware >
+Via internet takes the newest Sonix Plorp release.
 
-> **Going back to the stock firmware:** flash the original firmware from
-> HiBy's website the same way.
+> **Going back:** flash HiBy's original firmware, or a Sonix release, the same
+> way.
 
 ---
 

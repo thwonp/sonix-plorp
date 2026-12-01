@@ -99,8 +99,9 @@ This is everything Sonix Player can do today, on both the **R1** and the **R3 Pr
 
 > Streaming needs Wi-Fi.
 
-- **Tidal** - sign in with the code on screen or the QR code. Low, High, CD and Hi-Res quality. Search, albums, artists, playlists, favourites, new releases, most streamed and recommended. You can add and remove favourites and manage your playlists from the player.
-- **Qobuz** - sign in with your account. MP3 320, FLAC 16/44.1, 24/96 and 24/192. Search, albums, artists, playlists, favourites and new releases. You can add and remove favourites and manage your playlists from the player.
+- **Jellyfin** - your own music server. Sign in with Quick Connect or a password. Artists, albums, recently added, playlists, favourite tracks and albums, most played, and search.
+- **Plex** - sign in with a code at plex.tv/link, then pick the server and its music library. The same lists as Jellyfin.
+  > For both: give the server's home address, and optionally an **away address** (its Tailscale name) used when home does not answer. Tracks play while they download, as the original file or converted to MP3 (320, 256, 192 or 128 kbps).
 - **Radio** - thousands of stations by country, language or genre, plus search, favourites and recently played. MP3, AAC and FLAC stations.
   > **My stations** - write your own list in a `radio.txt` file in the root of the card, one station per line: `name, address`.
 - **ListenBrainz** - scrobbles what you listen to to ListenBrainz with a user token. Without Wi-Fi the plays are kept and sent the next time the player connects.
@@ -125,7 +126,13 @@ This is everything Sonix Player can do today, on both the **R1** and the **R3 Pr
 - **Up Next** - the podcast queue. The episode you start goes on top; when it ends it leaves the list and the next one starts. Nothing left, playback stops. Move episodes up or down, or remove them.
 - **Favourite episodes** - star an episode from its menu. Episodes in Up Next say **Queued**; heard ones are dimmed.
 - **Play next**, delete downloaded episodes, newest or oldest first.
-- **Speed** and **stop at the end of the episode**.
+- **Speed** and **stop at the end of the episode**. Each episode keeps its own speed.
+- **Rewind after a pause** - back 3 to 30 seconds, the longer the pause the more (on by default).
+- **Timeline** - every play and pause, newest first, with the time and the spot; tap one to go back there.
+- **Offline mode** - only downloaded episodes are listed and played.
+- **Check for updates** - feeds are read when Podcasts opens (at most every 30 minutes) or when you ask.
+- **Auto-delete** heard downloads: off, when heard, or after 24 hours. Favourites and the episode playing are never deleted.
+- **Download queue** - see what is downloading and waiting, cancel any of it.
 - **OPML** - import the podcasts you follow in another app, and export yours.
   > Put the `.opml` file in the root of the card or in the `Podcast` folder.
 
@@ -142,6 +149,15 @@ This is everything Sonix Player can do today, on both the **R1** and the **R3 Pr
 - **Stop at the end of the chapter**.
 - **Bookmarks** (up to 64 per book) and the **summary** from the tags.
 - The progress bar shows the whole book or just the current chapter.
+
+### Audiobookshelf
+
+> Audiobooks > Audiobookshelf. Give the server's home address (and optionally its Tailscale name as the away address), then sign in.
+
+- **Continue listening, Library, Series and Authors** from your server, with covers.
+- **Download** a book to the card: it goes to `Audiobooks/Author/Title/` and plays in the audiobook player above, with chapters, speed and bookmarks.
+- **Your place follows you** - it is sent to the server when you pause and every 15 seconds, and taken from the server when another device moved on. Without Wi-Fi it waits and is sent later.
+- **Mark finished** or not, and **delete from the card** (your place stays on the server).
 
 ## E-books
 
@@ -164,6 +180,7 @@ This is everything Sonix Player can do today, on both the **R1** and the **R3 Pr
 
 ## Wireless
 
+- **Tailscale** - Wireless > Tailscale puts the player on your tailnet, so the Jellyfin, Plex and Audiobookshelf servers at home can be reached from anywhere. Sign in by scanning the code. About 6 MB is downloaded the first time.
 - **Wi-Fi** - see the networks around you, connect, forget, and see the details of the one you are on.
 - **Bluetooth headphones and speakers** - pair, connect and forget. The best codec your device supports is chosen by itself, and you can see the list. The volume can be synced with the headphones, and you can rename your paired devices.
 - **AirPods** - battery for each earbud and the case, and noise control (off, noise cancellation, transparency, adaptive). You choose which modes the stem switches between.
