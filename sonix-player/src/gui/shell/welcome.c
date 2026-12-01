@@ -6,7 +6,9 @@
 #include "lvgl/lvgl.h"
 
 #include "src/gui/fonts/fonts.h"
-#include "src/gui/settings/language.h"
+#include "src/gui/settings/timeset.h"
+#include "src/gui/shell/setupwifi.h"
+#include "src/system/core/config.h"
 #include "src/gui/shell/theme.h"
 #include "src/system/core/lang.h"
 #include "src/system/device/power.h"
@@ -175,10 +177,20 @@ static void start_cb(lv_event_t *e) {
 	stop_cycle();
 	lv_obj_set_hidden(panel, true);
 
-	// The next screen holds the display on itself, so nothing is released here:
-	// the panel must not blank between the two pages.
-	language_show_first_boot();
+	// The [ui] language line is the "has been greeted" mark: devices that ran
+	// before the interface went English-only already have it.
+	config_set("ui", "language", "English");
+	config_save();
+	power_hold_screen_on(false);
+	power_notify_activity();
+
+	// On to the clock, by way of the Wi-Fi, so that the network can tell it.
+	if (timeset_needed()) {
+		setupwifi_show();
+	}
 }
+
+bool welcome_needed(void) { return config_get("ui", "language", NULL) == NULL; }
 
 static void refresh_theme(void) {
 	if (start_btn) {

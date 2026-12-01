@@ -50,42 +50,11 @@ static __thread int last_raw_count;
 
 int podcast_last_raw_count(void) { return last_raw_count; }
 
-// Apple's catalogue and chart are per country, not per language. The country
-// follows the interface language unless set in the settings file
-// ([podcast] country = gb).
+// Apple's catalogue and chart are per country: the US one unless set in the
+// settings file ([podcast] country = gb).
 static const char *country_code(void) {
 	const char *set = config_get("podcast", "country", "");
-	if (set && set[0]) {
-		return set;
-	}
-	static const struct {
-		const char *name;
-		const char *code;
-	} MAP[] = {
-		{"Italiano", "it"},
-		{"English", "us"},
-		{"Deutsch", "de"},
-		{"Fran\xC3\xA7\x61is", "fr"},
-		{"Espa\xC3\xB1ol", "es"},
-		{"Japanese", "jp"},
-		{"Nederlands", "nl"},
-		{"Norsk", "no"},
-		{"Polski", "pl"},
-		{"Russian", "ru"},
-		{"Ukrainian", "ua"},
-		{"Chinese", "cn"},
-		{"Portugu\xC3\xAAs BR", "br"},
-		{"\xC4\x8C"
-		 "e\xC5\xA1tina",
-		 "cz"},
-	};
-	const char *current = lang_current();
-	for (size_t i = 0; i < sizeof(MAP) / sizeof(MAP[0]); i++) {
-		if (current && strcmp(current, MAP[i].name) == 0) {
-			return MAP[i].code;
-		}
-	}
-	return "us";
+	return set && set[0] ? set : "us";
 }
 
 static char *apple_get(const char *url) {

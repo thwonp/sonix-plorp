@@ -4,89 +4,29 @@
 #include <stdbool.h>
 #include <stddef.h>
 
-// TODO: the language system has changed somewhat since this comment was written. it should be updated to reflect that
-// NOTE: (for todo) it *is* possible for UI to show raw keys, in the case where no language .ini files are present
-// NOTE: (for todo) the way that keys are written has changed. some are italian but most are english
-// The interface in more than one language.
-//
-// The stock firmware keeps a folder per language under /usr/resource/str, each
-// holding forty-odd .ini files that are really UTF-16 XML. That shape exists
-// because its UI is built from resource ids; ours is built from C, so one flat
-// file per language is both simpler to read and simpler to edit:
-//
-//     /usr/resource/sonix/language/Italiano.ini
-//     /usr/resource/sonix/language/English.ini
-//
-// Next to the firmware's own fonts and strings, on the read-only rootfs, which
-// is where they belong: they are part of the build, not part of what the user
-// accumulates. Nothing here ever writes -- the language that was chosen is a
-// line in device_config.ini on the writable partition -- so read-only costs
-// nothing. Adding a fourth language later does mean remounting rw.
-//
-// The format is a plain UTF-8 INI, one entry per line, split at the FIRST '='
-// so a translation may contain one:
+// The interface strings. Sonix Plorp is English only: one flat UTF-8 INI on
+// the read-only rootfs, /usr/resource/sonix/language/English.ini, one entry
+// per line, split at the FIRST '=' so a value may contain one:
 //
 //     [testi]
 //     Alimentazione = Power
 //     %d brani = %d tracks
 //
-// The key is the text as it is written in the source (probably italian or
-// English). That is a deliberate choice over invented ids like `sound.volume`
-//
-//   * nothing can ever show a raw key to the user -- when a line is missing,
-//     tr() hands back what it was given, which is in LANG_FIRST_BOOT;
-//   * a translator reads the file and sees sentences, not identifiers.
+// The key is the text as written in the source (some are Italian, most are
+// English or tags), so a missing line shows the key itself rather than nothing.
 
 #include "src/system/core/respath.h"
 
 #define LANG_DIR SONIX_RESOURCE_DIR "/language"
 
-// The language used on first boot, until someone chooses: the welcome screen,
-// the language list and the date and time come out in it. The matching file
-// must exist in the directory above;
-#define LANG_FIRST_BOOT "English"
+#define LANG_FILE "English.ini"
 
-// This sets the size of the array that holds the languages.
-//
-// Languages beyond this number will be lost, so this must be updated
-// occasionally as new languages are added.
-#define MAX_LANGUAGES 32
-
-// Sets the maximum length of a language name in bytes (some characters can be
-// more than 1 byte)
-#define LANG_NAME_MAX_BYTES 64
-
-// Reads the language named in the settings (or LANG_FIRST_BOOT) out of `dir`. A
-// missing directory or file is not an error. LANG_FIRST_BOOT is used as a
-// fallback
+// Reads LANG_FILE out of `dir` (LANG_DIR when empty). A missing file is not an
+// error: tr() then hands keys back unchanged.
 void lang_init(const char *dir);
 
 // The translation of `text`, or `text` itself when there is none. The returned
-// pointer stays valid until the language changes.
+// pointer stays valid for the life of the program.
 const char *tr(const char *text);
-
-// Which language is loaded ("Italiano", "English", ...).
-const char *lang_current(void);
-
-// The languages found in the directory, for the settings page. `names` is
-// filled with pointers that stay valid; returns how many were written.
-int lang_list(const char **names);
-
-// A language's name as it is spelled, rather than as its file is named.
-//
-// The .ini files may spell their names the Windows way -- `Fran#U00e7ais.ini`,
-// `Espa#U00f1ol.ini` -- where `#Uxxxx` is a Unicode code point in hex, four hex
-// digits, so the basic multilingual plane only. The filename stays as it is,
-// since it is needed to open the file and to store the choice in config; this
-// derives the display form, with the cedilla and the tilded n restored.
-//
-// `out` receives UTF-8. With nothing to decode it is an exact copy.
-void lang_display_name(const char *name, char *out, size_t size);
-
-// Loads another language, saves the choice, and re-labels what is already on
-// screen -- every page is built once at startup, so without that a switch
-// would only show through on pages built afterwards. Returns false when the
-// file could not be read, in which case nothing changed.
-bool lang_set(const char *name);
 
 #endif /* LANG_H */

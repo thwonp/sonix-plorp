@@ -15,7 +15,7 @@ This is everything Sonix Player can do today, on both the **R1** and the **R3 Pr
 
 ## First start
 
-- Choose the language, then connect to Wi-Fi so the date and time are set by themselves. You can skip the Wi-Fi step.
+- Connect to Wi-Fi so the date and time are set by themselves. You can skip the Wi-Fi step.
 - If there is no microSD card in the player, a message tells you.
 
 ## Music library
@@ -229,7 +229,7 @@ This is everything Sonix Player can do today, on both the **R1** and the **R3 Pr
 ## System
 
 - **Date and time** - automatic over Wi-Fi (the time zone is found by itself) or set by hand, with 24-hour or AM/PM clock and daylight saving time.
-- **Languages** - English, Italiano, Deutsch, Español, Français, Nederlands, Norsk, Polski, Português BR, Čeština, Russian, Українська, Chinese and Japanese. Titles in Korean, Thai and Arabic are shown too.
+- **Language** - the interface is in English. Titles in Chinese, Japanese, Korean, Thai, Arabic and Hebrew are shown too.
 - **Firmware update** - over the internet with the full list of changes, or from a `.upt` file on the card.
 - **About** - device, serial number, card space and version.
 - **Factory reset** - settings, Wi-Fi networks and Bluetooth devices are erased. The music on the card is not touched.

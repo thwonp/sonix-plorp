@@ -119,7 +119,7 @@ sonix_player_host
 usr/
 └── resource/
     └── sonix/
-        ├── language/                    the 12 .ini files
+        ├── language/                    English.ini
         ├── components/
         │   ├── streaming-keys.bin       Tidal / Qobuz / Podcast Index keys, sealed - see "Streaming keys" below.
         │   └── system-info.json         its device-name picks the player the simulator plays
@@ -132,7 +132,7 @@ The easiest way to get one is to copy `usr/resource/` out of
 next to `sonix_player_host`: the language files, the fonts, the images and the
 `system-info.json` of that player come with it.
 
-Without the language files the interface draws raw tags instead of words, and says so on the first line of the log. Without `streaming-keys.bin` everything works except Tidal, Qobuz, and Podcast Index. The simulator also reads a plain `streaming-keys.ini` in the same folder.
+Without English.ini the interface draws raw tags instead of words, and says so on the first line of the log. Without `streaming-keys.bin` everything works except Tidal, Qobuz, and Podcast Index. The simulator also reads a plain `streaming-keys.ini` in the same folder.
 
 Fonts are looked for in `usr/resource/sonix/fonts` first and fall back to
 `assets/fonts` in the repo, so a tree without a resource folder still has text.
@@ -302,7 +302,7 @@ assets/R3PII/                           (and assets/R1/, the same shape)
 │   ├── lib/                         the bluealsa ALSA plugin, and OpenSSL, libupnp, libsndfile and fdk-aac (see "System libraries" below)
 │   └── resource/
 │       └── sonix/
-│           ├── language/            the 12 .ini files
+│           ├── language/            English.ini
 │           ├── components/
 │           │   ├── streaming-keys.bin   Tidal / Qobuz / Podcast Index keys, sealed - see "Streaming keys" below.
 │           │   ├── system-info.json     required: names the player, and the packer writes to it

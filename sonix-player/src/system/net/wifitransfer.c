@@ -494,8 +494,8 @@ static bool install_page(const char *web_root) {
 		ok = false;
 	}
 
-	printf("wifitransfer: %s <- our page (%zu bytes, accent #%06x, %d testi in %s): %s\n", page, len,
-		   (unsigned)accent_rgb, translated, lang_current(), ok ? "ok" : "FAILED");
+	printf("wifitransfer: %s <- our page (%zu bytes, accent #%06x, %d texts): %s\n", page, len,
+		   (unsigned)accent_rgb, translated, ok ? "ok" : "FAILED");
 	return ok;
 }
 

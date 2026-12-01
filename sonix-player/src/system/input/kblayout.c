@@ -23,7 +23,6 @@ typedef struct {
 	// the punctuation one and is the same everywhere.
 	const char *t9_lower[KB_LAYOUT_T9_KEYS];
 	const char *t9_upper[KB_LAYOUT_T9_KEYS];
-	const char *language; // the interface language whose default this is
 } layout_info_t;
 
 // The plain Latin keypad, for the layouts whose keypad adds no letters: T9
@@ -37,16 +36,14 @@ static const layout_info_t layouts[KB_LAYOUT_COUNT] = {
 						   {"qwertyuiop", "asdfghjkl", "zxcvbnm"},
 						   {"QWERTYUIOP", "ASDFGHJKL", "ZXCVBNM"},
 						   {T9_LATIN_LOWER},
-						   {T9_LATIN_UPPER},
-						   "English"},
+						   {T9_LATIN_UPPER}},
 	// The same letters as English, which is what an Italian phone keyboard
 	// has: the accented vowels are not on the letter rows there either.
 	[KB_LAYOUT_ITALIAN] = {"Italiano",
 						   {"qwertyuiop", "asdfghjkl", "zxcvbnm"},
 						   {"QWERTYUIOP", "ASDFGHJKL", "ZXCVBNM"},
 						   {T9_LATIN_LOWER},
-						   {T9_LATIN_UPPER},
-						   "Italiano"},
+						   {T9_LATIN_UPPER}},
 	// QWERTZ, with the umlauts on the rows where a German keyboard has them and
 	// on the keys of the letters they are: a phone keypad shares them out that
 	// way rather than giving them keys of their own.
@@ -56,21 +53,18 @@ static const layout_info_t layouts[KB_LAYOUT_COUNT] = {
 						  {".,?!\'", "abc\xc3\xa4", "def", "ghi", "jkl", "mno\xc3\xb6", "pqrs\xc3\x9f", "tuv\xc3\xbc",
 						   "wxyz"},
 						  {".,?!\'", "ABC\xc3\x84", "DEF", "GHI", "JKL", "MNO\xc3\x96", "PQRS\xc3\x9f", "TUV\xc3\x9c",
-						   "WXYZ"},
-						  "Deutsch"},
+						   "WXYZ"}},
 	[KB_LAYOUT_SPANISH] = {"Espa\xc3\xb1ol",
 						   {"qwertyuiop", "asdfghjkl\xc3\xb1", "zxcvbnm"},
 						   {"QWERTYUIOP", "ASDFGHJKL\xc3\x91", "ZXCVBNM"},
 						   // The enye rides the key its neighbours are on.
 						   {".,?!\'", "abc", "def", "ghi", "jkl", "mno\xc3\xb1", "pqrs", "tuv", "wxyz"},
-						   {".,?!\'", "ABC", "DEF", "GHI", "JKL", "MNO\xc3\x91", "PQRS", "TUV", "WXYZ"},
-						   "Espa\xc3\xb1ol"},
+						   {".,?!\'", "ABC", "DEF", "GHI", "JKL", "MNO\xc3\x91", "PQRS", "TUV", "WXYZ"}},
 	[KB_LAYOUT_FRENCH] = {"Fran\xc3\xa7\x61is",
 						  {"azertyuiop", "qsdfghjklm", "wxcvbn"},
 						  {"AZERTYUIOP", "QSDFGHJKLM", "WXCVBN"},
 						  {T9_LATIN_LOWER},
-						  {T9_LATIN_UPPER},
-						  "Fran\xc3\xa7\x61is"},
+						  {T9_LATIN_UPPER}},
 	[KB_LAYOUT_RUSSIAN] = {"\xd0\xa0\xd1\x83\xd1\x81\xd1\x81\xd0\xba\xd0\xb8\xd0\xb9",
 						   {"\xd0\xb9\xd1\x86\xd1\x83\xd0\xba\xd0\xb5\xd0\xbd\xd0\xb3\xd1\x88\xd1\x89\xd0\xb7"
 							"\xd1\x85\xd1\x8a",
@@ -94,8 +88,7 @@ static const layout_info_t layouts[KB_LAYOUT_COUNT] = {
 							"\xd0\x90\xd0\x91\xd0\x92\xd0\x93", "\xd0\x94\xd0\x95\xd0\x96\xd0\x97",
 							"\xd0\x98\xd0\x99\xd0\x9a\xd0\x9b", "\xd0\x9c\xd0\x9d\xd0\x9e\xd0\x9f",
 							"\xd0\xa0\xd0\xa1\xd0\xa2\xd0\xa3", "\xd0\xa4\xd0\xa5\xd0\xa6\xd0\xa7",
-							"\xd0\xa8\xd0\xa9\xd0\xaa\xd0\xab", "\xd0\xac\xd0\xad\xd0\xae\xd0\xaf"},
-						   "Russian"},
+							"\xd0\xa8\xd0\xa9\xd0\xaa\xd0\xab", "\xd0\xac\xd0\xad\xd0\xae\xd0\xaf"}},
 	// The ЙЦУКЕН rows again, with і, є and ї where Russian has ы, э and ъ. A
 	// Ukrainian keyboard puts ґ beside the backslash, off these rows, so here
 	// it comes from holding г, as on a phone.
@@ -123,14 +116,12 @@ static const layout_info_t layouts[KB_LAYOUT_COUNT] = {
 							  "\xd0\x90\xd0\x91\xd0\x92\xd0\x93\xd2\x90", "\xd0\x94\xd0\x95\xd0\x84\xd0\x96\xd0\x97",
 							  "\xd0\x98\xd0\x86\xd0\x87\xd0\x99", "\xd0\x9a\xd0\x9b\xd0\x9c\xd0\x9d",
 							  "\xd0\x9e\xd0\x9f\xd0\xa0\xd0\xa1", "\xd0\xa2\xd0\xa3\xd0\xa4\xd0\xa5",
-							  "\xd0\xa6\xd0\xa7\xd0\xa8\xd0\xa9", "\xd0\xac\xd0\xae\xd0\xaf"},
-							 "Ukrainian"},
+							  "\xd0\xa6\xd0\xa7\xd0\xa8\xd0\xa9", "\xd0\xac\xd0\xae\xd0\xaf"}},
 	[KB_LAYOUT_DUTCH] = {"Nederlands",
 						 {"qwertyuiop", "asdfghjkl", "zxcvbnm"},
 						 {"QWERTYUIOP", "ASDFGHJKL", "ZXCVBNM"},
 						 {T9_LATIN_LOWER},
-						 {T9_LATIN_UPPER},
-						 "Nederlands"},
+						 {T9_LATIN_UPPER}},
 	// The letter rows of a Polish keyboard, which is QWERTY with the
 	// diacritics behind AltGr; here they come from holding the base letter. A
 	// Polish phone keypad puts each of them on the key of its base letter.
@@ -140,16 +131,14 @@ static const layout_info_t layouts[KB_LAYOUT_COUNT] = {
 						  {".,?!\'", "abc\xc4\x85\xc4\x87", "def\xc4\x99", "ghi", "jkl\xc5\x82", "mno\xc5\x84\xc3\xb3",
 						   "pqrs\xc5\x9b", "tuv", "wxyz\xc5\xba\xc5\xbc"},
 						  {".,?!\'", "ABC\xc4\x84\xc4\x86", "DEF\xc4\x98", "GHI", "JKL\xc5\x81", "MNO\xc5\x83\xc3\x93",
-						   "PQRS\xc5\x9a", "TUV", "WXYZ\xc5\xb9\xc5\xbb"},
-						  "Polski"},
+						   "PQRS\xc5\x9a", "TUV", "WXYZ\xc5\xb9\xc5\xbb"}},
 	// ABNT2, the Brazilian keyboard: the c-cedilla has its own key after L, and
 	// the accented vowels, dead keys there, come from holding the vowel.
 	[KB_LAYOUT_PORTUGUESE] = {"Portugu\xc3\xaas",
 							  {"qwertyuiop", "asdfghjkl\xc3\xa7", "zxcvbnm"},
 							  {"QWERTYUIOP", "ASDFGHJKL\xc3\x87", "ZXCVBNM"},
 							  {".,?!\'", "abc\xc3\xa7", "def", "ghi", "jkl", "mno", "pqrs", "tuv", "wxyz"},
-							  {".,?!\'", "ABC\xc3\x87", "DEF", "GHI", "JKL", "MNO", "PQRS", "TUV", "WXYZ"},
-							  "Portugu\xc3\xaas BR"},
+							  {".,?!\'", "ABC\xc3\x87", "DEF", "GHI", "JKL", "MNO", "PQRS", "TUV", "WXYZ"}},
 	// QWERTZ, as Czech keyboards are. The diacritics come from holding the base
 	// letter, and a Czech phone keypad puts each of them on its base letter's
 	// key.
@@ -162,9 +151,7 @@ static const layout_info_t layouts[KB_LAYOUT_COUNT] = {
 						  "wxyz\xc3\xbd\xc5\xbe"},
 						 {".,?!\'", "ABC\xc3\x81\xc4\x8c", "DEF\xc4\x8e\xc3\x89\xc4\x9a", "GHI\xc3\x8d", "JKL",
 						  "MNO\xc5\x87\xc3\x93", "PQRS\xc5\x98\xc5\xa0", "TUV\xc5\xa4\xc3\x9a\xc5\xae",
-						  "WXYZ\xc3\x9d\xc5\xbd"},
-						 "\xc4\x8c"
-						 "e\xc5\xa1tina"},
+						  "WXYZ\xc3\x9d\xc5\xbd"}},
 	// Japanese has no letters of its own here: the kana are typed through the
 	// Latin rows as romaji, and through the ten-key keypad of kana.c. Both are
 	// switched on by the layout in keyboard.c, and what is below is what they
@@ -177,8 +164,7 @@ static const layout_info_t layouts[KB_LAYOUT_COUNT] = {
 						   {"qwertyuiop", "asdfghjkl", "zxcvbnm-"},
 						   {"QWERTYUIOP", "ASDFGHJKL", "ZXCVBNM_"},
 						   {T9_LATIN_LOWER},
-						   {T9_LATIN_UPPER},
-						   "Japanese"},
+						   {T9_LATIN_UPPER}},
 };
 
 // The letters a held key offers, the way a phone keyboard does: one entry per
@@ -407,18 +393,6 @@ static uint8_t parse_list(const char *saved, uint8_t *out, bool *placed) {
 	return n;
 }
 
-// The layout the interface language asks for, which is the one a player that
-// has never been told otherwise types in.
-static kblayout_t layout_for_language(void) {
-	const char *now = lang_current();
-	for (int i = 0; i < KB_LAYOUT_COUNT && now; i++) {
-		if (strcmp(layouts[i].language, now) == 0) {
-			return (kblayout_t)i;
-		}
-	}
-	return KB_LAYOUT_ENGLISH;
-}
-
 static void load(void) {
 	if (loaded) {
 		return;
@@ -429,11 +403,10 @@ static void load(void) {
 	in_use_n = parse_list(config_get("keyboard", "layouts", ""), in_use, placed);
 	others_n = parse_list(config_get("keyboard", "layouts_off", ""), others, placed);
 
-	// Nothing saved, or a layout that did not exist when it was saved. The
-	// interface language's own goes in front of the ones in use; everything
-	// else waits in the other list, because a page of alphabets is a list to
-	// choose from, not a default.
-	kblayout_t mine = layout_for_language();
+	// Nothing saved, or a layout that did not exist when it was saved: English
+	// goes in front of the ones in use; everything else waits in the other
+	// list, because a page of alphabets is a list to choose from, not a default.
+	kblayout_t mine = KB_LAYOUT_ENGLISH;
 	if (!placed[mine] && in_use_n == 0) {
 		placed[mine] = true;
 		in_use[in_use_n++] = (uint8_t)mine;
@@ -502,15 +475,6 @@ kblayout_t kblayout_others_at(int position) {
 kblayout_t kblayout_default(void) {
 	load();
 	return in_use_n ? (kblayout_t)in_use[0] : KB_LAYOUT_ENGLISH;
-}
-
-void kblayout_language_changed(void) {
-	const char *on = config_get("keyboard", "layouts", "");
-	const char *off = config_get("keyboard", "layouts_off", "");
-	if ((on && on[0]) || (off && off[0])) {
-		return;
-	}
-	loaded = false;
 }
 
 bool kblayout_is_in_use(kblayout_t layout) {

@@ -32,7 +32,6 @@
 #include "src/gui/ebook/ebookreader.h"
 #include "src/gui/ebook/ebooksettings.h"
 #include "src/gui/settings/processespage.h"
-#include "src/gui/settings/language.h"
 #include "src/gui/library/libraryscan.h"
 #include "src/gui/wireless/dlna.h"
 #include "src/gui/wireless/sonixlink.h"
@@ -602,7 +601,6 @@ void gui_init(gui_config_t *cfg) {
 	musicsettings_screen = lv_obj_create(NULL);
 	powersettings_screen = lv_obj_create(NULL);
 	appearance_screen = lv_obj_create(NULL);
-	language_screen = lv_obj_create(NULL);
 	medialist_screen = lv_obj_create(NULL);
 	medialist_tracks_screen = lv_obj_create(NULL);
 	medialist_albums_screen = lv_obj_create(NULL);
@@ -716,7 +714,6 @@ void gui_init(gui_config_t *cfg) {
 	systempage_init(cfg);
 	bootlogopage_init(cfg); // before appearance: its row carries the screen
 	appearance_init(cfg);
-	language_init(cfg);
 	libraryscan_init(cfg);
 	msebsettings_init(cfg); // before musicsettings: the MSEB page hangs its gear off it
 	eqsettings_init(cfg);	// and the equalizer page hangs its own off this
@@ -757,7 +754,6 @@ void gui_init(gui_config_t *cfg) {
 	lv_obj_t *const back_swipe_screens[] = {
 		main_menu_screen, music_screen,			browser_screen,	  settings_screen,
 		devoptions_screen, processespage_screen, musicsettings_screen, powersettings_screen, appearance_screen,
-		language_screen,
 		medialist_screen,  medialist_tracks_screen, medialist_albums_screen, audiobooks_screen, audiobooksettings_screen,
 		queue_screen,	  chapters_screen,		 details_screen,   audiobookcontrols_screen,
 		lyricsearch_screen,
@@ -853,19 +849,13 @@ void gui_init(gui_config_t *cfg) {
 	// does.
 	timeset_init(cfg);
 
-	// A player that has never run asks two questions, in this order: which
-	// language, then what time it is. That way the clock panel is already in
-	// the language just chosen -- and being asked to dial in a date in a
-	// language you cannot read is a poor way to meet a device. Confirming the
-	// language brings the clock up itself, so the two only chain here on the
-	// path where the language has already been answered before.
+	// A player that has never run is greeted first; the greeting's button then
+	// brings up the Wi-Fi and the clock. On a device that has been greeted
+	// before, the clock comes up here when the time is not known.
 	welcome_init(cfg);
-	setupwifi_init(cfg); // the step between the language and the clock
+	setupwifi_init(cfg); // the step between the greeting and the clock
 
-	// Ahead of everything else, and only on a device that has never been booted:
-	// the greeting. Its button opens the language picker itself, which in turn
-	// opens the clock, so only the first door is entered from here.
-	if (language_needed()) {
+	if (welcome_needed()) {
 		welcome_show_first_boot();
 	} else if (timeset_needed()) {
 		timeset_show();

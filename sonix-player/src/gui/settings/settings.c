@@ -9,7 +9,6 @@
 #include "src/gui/settings/ccsettings.h"
 #include "src/gui/shell/confirm.h"
 #include "src/gui/settings/devoptions.h"
-#include "src/gui/settings/language.h"
 #include "src/gui/fonts/fonts.h"
 #include "src/gui/settings/kblayoutpage.h"
 #include "src/gui/shell/keyboard.h"
@@ -547,7 +546,6 @@ void settings_init(gui_config_t *cfg) {
 	settingsrow_heading(container, "settings_section_personal");
 	settingsrow_add(container, "appearance", NULL, switch_screen_cb, appearance_screen);
 	settingsrow_add(container, "settings_screen", NULL, switch_screen_cb, screensettings_screen);
-	language_bind_menu_row(settingsrow_add(container, "language", NULL, switch_screen_cb, language_screen));
 
 	settingsrow_heading(container, "settings_section_controls");
 	settingsrow_add(container, "settings_keys", NULL, switch_screen_cb, othersettings_screen);

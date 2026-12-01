@@ -15,8 +15,8 @@
 //
 // Both lists live in [keyboard] as lists of names, `layouts` and `layouts_off`,
 // so a layout added later joins a saved choice instead of invalidating it. The
-// first time round there is nothing saved and the interface language decides:
-// its own layout is the one in use and the rest wait in the other list.
+// first time round there is nothing saved: English is the one in use and the
+// rest wait in the other list.
 //
 // The letters are the layouts real keyboards have. English, Italian, Dutch and
 // Polish carry the same ones, as they do on a phone; what differs is German
@@ -75,11 +75,6 @@ kblayout_t kblayout_in_use_at(int position);
 int kblayout_others_count(void);
 kblayout_t kblayout_others_at(int position);
 kblayout_t kblayout_default(void);
-
-// The interface language has changed. While no layout has been chosen on the
-// settings page, the lists are worked out again from the new language: the
-// first boot reads them in English, before the language is picked.
-void kblayout_language_changed(void);
 
 // True while `layout` is one of the ones in use.
 bool kblayout_is_in_use(kblayout_t layout);

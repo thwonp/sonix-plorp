@@ -81,14 +81,6 @@ bool fonts_set_large_text(bool large);
 // font when it was built and has to work it out again.
 void fonts_register_change(void (*cb)(void));
 
-// The language file whose interface draws CJK letters from japanese.otf.
-#define FONTS_JAPANESE_LANGUAGE "Japanese"
-
-// The interface language is about to become `name` (a language file's name,
-// as lang_set() takes it). Call before lang_set(), so the relabelled pages are
-// measured with the right faces.
-void fonts_set_language(const char *name);
-
 // For the developer options page: which font files are in use, e.g.
 // "default.otf, bold.otf, Korean + Thai + Arabic". Never NULL.
 const char *fonts_summary(void);
