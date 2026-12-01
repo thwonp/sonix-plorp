@@ -54,6 +54,16 @@ bool audiobookdb_scan_running(void);
 int audiobookdb_scan_found(void);
 void audiobookdb_scan_stop(void);
 
+// One folder under `root` (the Audiobooks folder the scan reads) read on its
+// own, without the wipe a scan does: what was indexed under `dir` before is
+// replaced, with each book's place kept. For a book that has just arrived
+// (an Audiobookshelf download). Blocks; not on the interface thread. The
+// number of books found, -1 when a scan is running or there is no index.
+int audiobookdb_add_folder(const char *root, const char *dir);
+
+// Forgets every book at or under `dir` (a book folder that was deleted).
+void audiobookdb_remove_under(const char *dir);
+
 // --- Reading ---
 typedef enum {
 	AUDIOBOOK_LIST_ALL,		 // every book
@@ -148,6 +158,8 @@ void audiobookdb_touch(const char *path);
 // entitled to forget. A row for a book that has since left the card never
 // shows: the listing joins the two.
 void audiobookdb_mark_finished(const char *path);
+// Off the finished shelf again.
+void audiobookdb_mark_unfinished(const char *path);
 bool audiobookdb_is_finished(const char *path);
 
 // ---------------------------------------------------------------------------
@@ -210,5 +222,20 @@ int audiobookdb_bookmarks_for_each(const char *book, audiobook_bookmark_cb cb, v
 // The books on the card that have marks, by title, with how many each.
 typedef bool (*audiobook_bookmarked_book_cb)(const char *title, const char *book, int count, void *user);
 int audiobookdb_bookmarked_books_for_each(audiobook_bookmarked_book_cb cb, void *user);
+
+// ---------------------------------------------------------------------------
+// Someone who wants to hear about places and marks as they are written
+// ---------------------------------------------------------------------------
+//
+// One observer (abssync.c, which sends the places of Audiobookshelf books to
+// the server). `position` comes after every save (`now` true) and every queued
+// checkpoint (`now` false); `finished` after a book is marked finished or
+// unfinished. Called on the thread that saved, outside the database lock, so it
+// must be quick and must not call back into the save functions.
+typedef struct {
+	void (*position)(const char *book, const char *file, double seconds, bool now);
+	void (*finished)(const char *book, bool finished);
+} audiobookdb_observer_t;
+void audiobookdb_set_observer(const audiobookdb_observer_t *observer);
 
 #endif /* AUDIOBOOKDB_H */

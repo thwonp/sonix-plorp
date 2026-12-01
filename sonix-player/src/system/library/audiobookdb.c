@@ -61,6 +61,10 @@ static unsigned card_epoch;
 
 static void position_queue_drain(void);
 
+static const audiobookdb_observer_t *observer;
+
+void audiobookdb_set_observer(const audiobookdb_observer_t *obs) { observer = obs; }
+
 // Call with db_lock held.
 static void bump_generation(void) { generation++; }
 
@@ -610,6 +614,10 @@ void audiobookdb_save_position(const char *book_path, const char *file, double s
 	pthread_mutex_lock(&db_lock);
 	write_position_locked(book_path, file, seconds, seq);
 	pthread_mutex_unlock(&db_lock);
+
+	if (observer && observer->position) {
+		observer->position(book_path, file, seconds, true);
+	}
 }
 
 void audiobookdb_queue_position(const char *book_path, const char *file, double seconds) {
@@ -639,6 +647,10 @@ void audiobookdb_queue_position(const char *book_path, const char *file, double 
 	queued.pending = true;
 	pthread_cond_signal(&queue_cond);
 	pthread_mutex_unlock(&queue_lock);
+
+	if (observer && observer->position) {
+		observer->position(book_path, file, seconds, false);
+	}
 }
 
 // Writes what is waiting and waits out what the writer has in hand, so that
@@ -753,6 +765,30 @@ void audiobookdb_mark_finished(const char *path) {
 	// it is describing a list that has just gained a book.
 	bump_generation();
 	pthread_mutex_unlock(&db_lock);
+
+	if (observer && observer->finished) {
+		observer->finished(path, true);
+	}
+}
+
+void audiobookdb_mark_unfinished(const char *path) {
+	if (!path || !path[0]) {
+		return;
+	}
+
+	pthread_mutex_lock(&db_lock);
+	sqlite3_stmt *stmt = NULL;
+	if (db && sqlite3_prepare_v2(db, "DELETE FROM AUDIOBOOK_FINISHED WHERE path=?", -1, &stmt, NULL) == SQLITE_OK) {
+		sqlite3_bind_text(stmt, 1, path, -1, SQLITE_TRANSIENT);
+		sqlite3_step(stmt);
+		sqlite3_finalize(stmt);
+	}
+	bump_generation();
+	pthread_mutex_unlock(&db_lock);
+
+	if (observer && observer->finished) {
+		observer->finished(path, false);
+	}
 }
 
 bool audiobookdb_is_finished(const char *path) {
@@ -1791,6 +1827,76 @@ bool audiobookdb_scan_start(const char *root) {
 }
 
 bool audiobookdb_scan_running(void) { return scan_running; }
+
+// Under db_lock: runs `sql` with ?1 = `dir` and ?2 = `dir` + "/", for the
+// rows at or under a folder. substr() rather than LIKE: a folder name may
+// hold % or _.
+static void exec_under(const char *sql, const char *dir) {
+	char prefix[800];
+	snprintf(prefix, sizeof(prefix), "%s/", dir);
+	sqlite3_stmt *stmt = NULL;
+	if (db && sqlite3_prepare_v2(db, sql, -1, &stmt, NULL) == SQLITE_OK) {
+		sqlite3_bind_text(stmt, 1, dir, -1, SQLITE_TRANSIENT);
+		sqlite3_bind_text(stmt, 2, prefix, -1, SQLITE_TRANSIENT);
+		sqlite3_bind_int(stmt, 3, (int)strlen(prefix));
+		sqlite3_step(stmt);
+		sqlite3_finalize(stmt);
+	}
+}
+
+#define UNDER(col) "(" col "=?1 OR substr(" col ",1,?3)=?2)"
+
+int audiobookdb_add_folder(const char *root, const char *dir) {
+	if (!root || !root[0] || !dir || !dir[0]) {
+		return -1;
+	}
+	pthread_mutex_lock(&db_lock);
+	if (!db || scan_running) {
+		pthread_mutex_unlock(&db_lock);
+		return -1;
+	}
+	// The scan's flag, so a full scan cannot start meanwhile and closing the
+	// database waits for this the way it waits for a scan.
+	scan_running = true;
+	scan_cancel = false;
+	scan_found = 0;
+	snprintf(scan_root, sizeof(scan_root), "%s", root);
+	exec("CREATE TEMP TABLE IF NOT EXISTS old_state(path TEXT PRIMARY KEY, last_played INT, resume_file TEXT,"
+		 " resume_pos REAL)");
+	exec("DELETE FROM old_state");
+	exec_under("INSERT INTO old_state SELECT path, last_played, resume_file, resume_pos FROM AUDIOBOOK_TABLE"
+			   " WHERE " UNDER("path"),
+			   dir);
+	exec_under("DELETE FROM AUDIOBOOK_TABLE WHERE " UNDER("path"), dir);
+	exec_under("DELETE FROM AUDIOBOOK_PARTS WHERE " UNDER("book"), dir);
+	bump_generation();
+	exec("BEGIN");
+	pthread_mutex_unlock(&db_lock);
+
+	// Depth one: the folder is not the Audiobooks folder itself, whose loose
+	// files are each a book of their own.
+	scan_directory(dir, 1);
+
+	pthread_mutex_lock(&db_lock);
+	exec("COMMIT");
+	bump_generation();
+	int found = scan_found;
+	pthread_mutex_unlock(&db_lock);
+	printf("audiobooks: %s added, %d books\n", dir, found);
+	scan_running = false;
+	return found;
+}
+
+void audiobookdb_remove_under(const char *dir) {
+	if (!dir || !dir[0]) {
+		return;
+	}
+	pthread_mutex_lock(&db_lock);
+	exec_under("DELETE FROM AUDIOBOOK_TABLE WHERE " UNDER("path"), dir);
+	exec_under("DELETE FROM AUDIOBOOK_PARTS WHERE " UNDER("book"), dir);
+	bump_generation();
+	pthread_mutex_unlock(&db_lock);
+}
 
 int audiobookdb_scan_found(void) { return scan_found; }
 

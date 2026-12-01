@@ -30,6 +30,8 @@
 #include "src/system/audio/alsa-controls.h"
 #include "src/system/playback/device_state.h"
 #include "src/system/library/audiobookdb.h"
+#include "src/system/library/abssync.h"
+#include "src/system/streaming/abs.h"
 #include "src/system/audio/eq.h"
 #include "src/system/remote/dlna.h"
 #include "src/system/gearboy/gbdb.h"
@@ -825,6 +827,8 @@ static void card_databases_detach(void) {
 	audio_stop();
 	podcaststate_set_root(NULL);
 	podcastlists_set_root(NULL);
+	abs_set_root(NULL); // stops a download writing to the card
+	abssync_forget();
 
 	logging_suspend_for_usb(); // closes the on-card log file
 	btlog_card_release();
@@ -874,6 +878,8 @@ static void card_databases_attach(const char *root) {
 	podcastlists_set_root(root);
 	dlna_set_root(root);
 	gbdb_set_root(root);
+	abs_set_root(root);
+	abssync_forget();
 
 	// The log, from the setting rather than from a remembered flag: a flag does
 	// not survive two remove events, and a failed reopen consumes it for good.

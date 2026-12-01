@@ -28,6 +28,7 @@
 #include "src/system/playback/sleeptimer.h"
 #include "src/system/audio/usbaudio.h"
 #include "src/system/audio/audio.h"
+#include "src/system/library/abssync.h"
 #include "src/system/library/audiobookdb.h"
 #include "src/system/bluetooth/bluetooth.h"
 #include "src/system/bluetooth/btlog.h"
@@ -50,6 +51,7 @@
 #include "src/system/core/panel.h"
 #include "src/system/streaming/qobuzcache.h"
 #include "src/system/streaming/msrvcache.h"
+#include "src/system/streaming/abs.h"
 #include "src/system/streaming/jellyfin.h"
 #include "src/system/streaming/plex.h"
 #include "src/system/streaming/podcastcache.h"
@@ -1968,6 +1970,8 @@ int main(int argc, char **argv) {
 	tidal_init();
 	jellyfin_init();
 	plex_init();
+	abs_init();
+	abssync_init();
 	// lastfm_init();
 	listenbrainz_init();
 
@@ -2192,6 +2196,9 @@ int main(int argc, char **argv) {
 	podcastlists_set_root(card_root && card_root[0] ? card_root : gui_cfg.sd_root_path);
 	// And where a track arriving over DLNA lands: same card, same reason.
 	dlna_set_root(card_root && card_root[0] ? card_root : gui_cfg.sd_root_path);
+	// Audiobookshelf downloads go where the audiobook scan reads, which is
+	// gui_cfg.sd_root_path (the simulator's music folder on the host).
+	abs_set_root(gui_cfg.sd_root_path);
 	// And where the emulator looks for Games/GB and Games/GBC. Unlike the
 	// lines above this uses gui_cfg.sd_root_path and not storage_sd_root():
 	// those write a cache, which belongs on the real card, while games are

@@ -133,6 +133,86 @@ void msrvui_entry_open(const char *title_key, const char *note_key, const char *
 }
 
 // ---------------------------------------------------------------------------
+// User name and password
+// ---------------------------------------------------------------------------
+
+static lv_obj_t *login_screen;
+static lv_obj_t *login_title;
+static lv_obj_t *user_field;
+static lv_obj_t *password_field;
+static keyboard_t *login_keyboard;
+static void (*login_accept)(const char *user, const char *password);
+
+static void focus_field(lv_obj_t *field) {
+	lv_obj_t *other = field == user_field ? password_field : user_field;
+	keyboard_set_field(login_keyboard, field);
+	lv_obj_add_state(field, LV_STATE_FOCUSED);
+	lv_obj_remove_state(other, LV_STATE_FOCUSED);
+	keyboard_show_caret(field, true);
+	keyboard_show_caret(other, false);
+}
+
+static void field_focus_cb(lv_event_t *e) { focus_field(lv_event_get_target(e)); }
+
+static void login_accept_cb(lv_event_t *e) {
+	(void)e;
+	char user[96], password[160];
+	snprintf(user, sizeof(user), "%s", lv_textarea_get_text(user_field));
+	snprintf(password, sizeof(password), "%s", lv_textarea_get_text(password_field));
+	lv_textarea_set_text(password_field, "");
+	if (!user[0]) {
+		gui_notify_popup("credentials_required");
+		return;
+	}
+	if (login_accept) {
+		login_accept(user, password);
+	}
+	memset(password, 0, sizeof(password));
+}
+
+static lv_obj_t *make_field(lv_obj_t *parent, gui_config_t *cfg, const char *placeholder, int y) {
+	lv_obj_t *field = lv_textarea_create(parent);
+	lv_textarea_set_one_line(field, true);
+	lv_textarea_set_placeholder_text(field, tr(placeholder));
+	lv_obj_set_size(field, cfg->screen_width - 2 * cfg->padding, 62);
+	lv_obj_set_scrollbar_mode(field, LV_SCROLLBAR_MODE_OFF);
+	lv_obj_align(field, LV_ALIGN_TOP_LEFT, cfg->padding, y);
+	lv_obj_add_style(field, &theme_style_card, 0);
+	lv_obj_set_style_radius(field, 12, 0);
+	lv_obj_set_style_border_width(field, 0, 0);
+	lv_obj_set_style_shadow_width(field, 0, 0);
+	lv_obj_set_style_pad_all(field, 14, 0);
+	lv_obj_set_style_text_font(field, &font_ui_24, 0);
+	keyboard_style_caret(field);
+	lv_obj_add_event_cb(field, field_focus_cb, LV_EVENT_CLICKED, NULL);
+	return field;
+}
+
+static void build_login_screen(gui_config_t *cfg) {
+	login_screen = lv_obj_create(NULL);
+	lv_obj_add_style(login_screen, &theme_style_screen, 0);
+	login_title = settingsrow_title(login_screen, cfg, "jellyfin_sign_in_password");
+	int top = settingsrow_content_top(cfg);
+	user_field = make_field(login_screen, cfg, "jellyfin_user_name", top);
+	password_field = make_field(login_screen, cfg, "password", top + 78);
+	keyboard_style_password(password_field, 0);
+	login_keyboard =
+		keyboard_create(login_screen, cfg->screen_width, 316, user_field, NULL, "ok", login_accept_cb, NULL);
+	switcher_attach_back_gesture(login_screen);
+}
+
+void msrvui_login_open(const char *title_key, void (*accept)(const char *user, const char *password)) {
+	lv_label_set_text(login_title, tr(title_key));
+	lv_textarea_set_text(user_field, "");
+	lv_textarea_set_text(password_field, "");
+	lv_textarea_set_password_mode(password_field, true);
+	keyboard_reset(login_keyboard);
+	focus_field(user_field);
+	login_accept = accept;
+	switch_screen(login_screen);
+}
+
+// ---------------------------------------------------------------------------
 // Quality
 // ---------------------------------------------------------------------------
 
@@ -343,5 +423,6 @@ void msrvui_init(gui_config_t *cfg) {
 	}
 	done = true;
 	build_entry_screen(cfg);
+	build_login_screen(cfg);
 	build_code_screen(cfg);
 }

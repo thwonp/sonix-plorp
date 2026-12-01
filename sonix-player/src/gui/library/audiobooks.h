@@ -22,4 +22,8 @@ void audiobooks_init(gui_config_t *cfg);
 // caller decides whether it comes up.
 void audiobooks_play_at(const char *book, const char *file, double seconds);
 
+// Plays `book` from where it was left and brings the player up, as a tap on it
+// in a list does (an Audiobookshelf book asks the server for its place first).
+void audiobooks_open_book(const char *book);
+
 #endif /* AUDIOBOOKS_H */

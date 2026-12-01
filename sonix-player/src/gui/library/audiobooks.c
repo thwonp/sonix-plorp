@@ -8,6 +8,7 @@
 #include "lvgl/lvgl.h"
 
 #include "src/gui/fonts/fonts.h"
+#include "src/gui/library/abspage.h"
 #include "src/gui/library/audiobookextras.h"
 #include "src/gui/nowplaying/coverloader.h"
 #include "src/gui/nowplaying/player.h"
@@ -18,13 +19,17 @@
 #include "src/gui/shell/settingsrow.h"
 #include "src/gui/shell/switcher.h"
 #include "src/gui/shell/theme.h"
+#include "src/gui/streaming/msrvui.h"
 #include "src/system/core/config.h"
 #include "src/system/core/lang.h"
 #include "src/system/device/power.h"
+#include "src/system/library/abssync.h"
 #include "src/system/library/audiobookdb.h"
+#include "src/system/net/wifi.h"
 #include "src/system/playback/audiobook.h"
 #include "src/system/playback/device_state.h"
 #include "src/system/playback/sleeptimer.h"
+#include "src/system/streaming/abs.h"
 
 lv_obj_t *audiobooks_screen;
 lv_obj_t *audiobooksettings_screen;
@@ -679,7 +684,7 @@ static void play_from(const char *book, const char *file, double seconds) {
 	free(list);
 }
 
-static void play_book(const char *book) {
+static void play_book_here(const char *book) {
 	char file[512];
 	double resume = 0;
 	if (!audiobook_resume_point(book, file, sizeof(file), &resume)) {
@@ -690,6 +695,65 @@ static void play_book(const char *book) {
 	audiobookdb_touch(book); // the order by last listened moves it to the top
 	player_refresh_now_playing();
 	player_sheet_open(true);
+}
+
+// An Audiobookshelf book asks the server first whether another device moved
+// its place since (abssync.h), for a few seconds at most; without Wi-Fi it
+// plays from this player's place at once.
+#define SERVER_PLACE_TIMEOUT 4
+
+typedef struct {
+	char book[512];
+	char file[512];
+	double seconds;
+	int place;
+} server_place_t;
+
+static bool server_place_work(void *arg) {
+	server_place_t *sp = arg;
+	sp->place = abssync_server_place(sp->book, sp->file, sizeof(sp->file), &sp->seconds, SERVER_PLACE_TIMEOUT);
+	return true;
+}
+
+static void server_place_done(bool ok, void *arg) {
+	(void)ok;
+	server_place_t *sp = arg;
+	if (sp->place == 1) {
+		audiobooks_play_at(sp->book, sp->file, sp->seconds);
+		player_sheet_open(true);
+	} else {
+		play_book_here(sp->book);
+	}
+	free(sp);
+}
+
+static bool network_up(void) {
+#ifdef HOST_BUILD
+	return true;
+#else
+	wifi_status_t status;
+	wifi_get_status(&status);
+	return status.state == WIFI_STATE_CONNECTED && status.ip[0] != '\0';
+#endif
+}
+
+static void play_book(const char *book) {
+	server_place_t *sp = NULL;
+	if (abs_ready() && network_up() && abssync_book_item(book, NULL, 0)) {
+		sp = calloc(1, sizeof(*sp));
+	}
+	if (!sp) {
+		play_book_here(book);
+		return;
+	}
+	snprintf(sp->book, sizeof(sp->book), "%s", book);
+	msrvui_run("loading", server_place_work, server_place_done, sp);
+}
+
+void audiobooks_open_book(const char *book) {
+	if (book && book[0]) {
+		play_book(book);
+	}
 }
 
 void audiobooks_play_at(const char *book, const char *file, double seconds) {
@@ -1048,7 +1112,12 @@ static void section_show(void) {
 		gridpage_show_no_card(section_grid, section_empty, section_show);
 		return;
 	}
-	gridpage_show_empty(section_grid, section_empty, !audiobookdb_scan_running() && audiobookdb_count() == 0);
+	// With an Audiobookshelf server set the tiles stay: one of them is the way
+	// to its books, and the first of them arrive by download, not by a scan.
+	abs_info_t abs;
+	abs_info(&abs);
+	gridpage_show_empty(section_grid, section_empty,
+						!audiobookdb_scan_running() && audiobookdb_count() == 0 && !abs.server[0]);
 }
 
 static void section_loaded_cb(lv_event_t *e) {
@@ -1070,6 +1139,7 @@ static void build_section_page(gui_config_t *cfg) {
 		{"audiobook_series", &icon_menu_audiobook_series, NULL, open_series},
 		{"audiobook_authors", &icon_menu_audiobook_author, NULL, open_authors},
 		{"audiobook_continue", &icon_menu_audiobook_continue, NULL, open_continue},
+		{"abs_audiobookshelf", &icon_menu_audiobookshelf, NULL, abspage_open},
 	};
 	// The Music page's grid of two by three, so the tiles are the same size.
 	section_grid =
@@ -1292,9 +1362,15 @@ static void settings_loaded_cb(lv_event_t *e) {
 	refresh_settings_page();
 }
 
+static void abs_settings_cb(lv_event_t *e) {
+	(void)e;
+	abspage_open_settings();
+}
+
 static void build_settings_page(gui_config_t *cfg) {
 	lv_obj_t *container = settingsrow_page(audiobooksettings_screen, cfg, "audiobooks");
 	settingsrow_add(container, "change_controls", NULL, switch_screen_cb, audiobookcontrols_screen);
+	settingsrow_add(container, "abs_audiobookshelf", NULL, abs_settings_cb, NULL);
 
 	// What the progress bar on the player stands for: the whole book, or the
 	// chapter being listened to. Only a book with chapter marks is affected.
@@ -1622,4 +1698,5 @@ void audiobooks_init(gui_config_t *cfg) {
 	build_settings_page(cfg);
 	build_controls_page(cfg);
 	build_scan_page(cfg);
+	abspage_init(cfg);
 }

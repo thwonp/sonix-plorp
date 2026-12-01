@@ -21,6 +21,11 @@ void msrvui_run(const char *busy_key, bool (*work)(void *), void (*done)(bool, v
 void msrvui_entry_open(const char *title_key, const char *note_key, const char *text, lv_obj_t *back,
 					   void (*accept)(const char *text));
 
+// A user name and a password. `accept` gets both on the interface thread; the
+// screen stays up, and the caller switches away when the sign-in worked (and
+// wipes its copy of the password). An empty user name is refused here.
+void msrvui_login_open(const char *title_key, void (*accept)(const char *user, const char *password));
+
 // The quality card (Original, MP3 320/256/192/128) for a settings page.
 typedef struct msrvui_quality msrvui_quality_t;
 msrvui_quality_t *msrvui_quality_card(lv_obj_t *container, int (*get)(void), void (*set)(int kbps));

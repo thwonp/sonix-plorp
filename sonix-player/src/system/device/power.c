@@ -27,6 +27,7 @@
 #include "src/system/streaming/qobuzcache.h"
 #include "src/system/streaming/msrvcache.h"
 #include "src/system/streaming/podcastcache.h"
+#include "src/system/streaming/abs.h"
 #include "src/system/streaming/podcastdl.h"
 #include "src/system/streaming/tidalcache.h"
 #include "src/system/device/adb.h"
@@ -644,7 +645,7 @@ static bool wifi_in_use(void) {
 		   qobuzcache_network_wanted() || tidalcache_downloading_id() > 0 || tidalcache_network_wanted() ||
 		   msrvcache_downloading(NULL, 0, NULL, 0) || msrvcache_network_wanted() ||
 		   podcastcache_downloading_id() > 0 || podcastcache_network_wanted() || podcastdl_busy() ||
-		   lastfm_network_wanted() || listenbrainz_network_wanted() || ota_busy();
+		   abs_download_busy() || abs_network_wanted() || lastfm_network_wanted() || listenbrainz_network_wanted() || ota_busy();
 }
 
 // Pushes the next suspend attempt out by the anti-hammer delay. A radio that has
@@ -701,7 +702,7 @@ static bool player_is_busy(bool playing, uint32_t input_idle) {
 		   audiobookdb_scan_running() || wifitransfer_running() || dlna_running() || airplay_running() ||
 		   sonixlink_is_connected() || // a phone driving the player, not a switch left on
 		   qobuzcache_downloading_id() > 0 || tidalcache_downloading_id() > 0 || podcastcache_downloading_id() > 0 ||
-		   msrvcache_downloading(NULL, 0, NULL, 0) || ota_busy(); // a firmware update being fetched
+		   msrvcache_downloading(NULL, 0, NULL, 0) || abs_download_busy() || ota_busy(); // a firmware update being fetched
 }
 
 static void park_bluetooth_now(void) {

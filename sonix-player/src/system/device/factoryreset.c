@@ -249,6 +249,8 @@ static const char *const KEEP[] = {
 	"ebook_config.ini.tmp",
 	"tidal_session.ini",
 	"jellyfin_session.ini",
+	"abs_session.ini",
+	"abs_sync.tsv",
 	"lastfm.session",
 	"listenbrainz.session",
 };
