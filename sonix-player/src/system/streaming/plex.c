@@ -779,6 +779,13 @@ static bool px_stream_url(const msrv_item_t *t, char *url, size_t url_size, char
 	return true;
 }
 
+static int px_transcode_kbps(void) {
+	pthread_mutex_lock(&lock);
+	int q = S.quality;
+	pthread_mutex_unlock(&lock);
+	return q > 0 ? q : 0;
+}
+
 static bool px_cover_url(const char *cover, int px, char *url, size_t url_size) {
 	if (!cover || !cover[0]) {
 		return false;
@@ -804,6 +811,7 @@ const msrv_ops_t plex_ops = {
 	.list = px_list,
 	.stream_url = px_stream_url,
 	.expected_ext = px_expected_ext,
+	.transcode_kbps = px_transcode_kbps,
 	.cover_url = px_cover_url,
 	.last_error = px_last_error,
 };

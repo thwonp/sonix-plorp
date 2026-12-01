@@ -919,8 +919,8 @@ static bool download_whole(download_t *d, char *out, size_t size) {
 	return true;
 }
 
-bool msrvcache_start(const char *tag, const char *id, const char *url, const char *ext, int duration_secs, char *out,
-					 size_t size) {
+bool msrvcache_start(const char *tag, const char *id, const char *url, const char *ext, int duration_secs,
+					 long expected_bytes, char *out, size_t size) {
 	if (!out || size == 0) {
 		return false;
 	}
@@ -1056,7 +1056,9 @@ bool msrvcache_start(const char *tag, const char *id, const char *url, const cha
 
 	// Announced even when it will not be played while growing: the sweep and
 	// the prune skip whatever growfile says is being written.
-	growfile_announce(d->path, d->total);
+	// The server's length when it gave one; else the caller's estimate, for the
+	// decoder's sake only (d->total stays what the server promised).
+	growfile_announce(d->path, d->total > 0 ? d->total : expected_bytes);
 
 	if (!grows) {
 		return download_whole(d, out, size);

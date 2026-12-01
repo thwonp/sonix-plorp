@@ -58,6 +58,16 @@ static const msrv_ops_t *const SOURCES[] = {
 	&plex_ops,
 };
 
+// A constant-bitrate MP3 transcode's size, for servers that stream it without
+// a length (see msrvcache_start).
+static long expected_bytes(const msrv_ops_t *ops, const msrv_item_t *track, const char *ext) {
+	int kbps = ops->transcode_kbps ? ops->transcode_kbps() : 0;
+	if (kbps <= 0 || track->duration <= 0 || strcmp(ext, "mp3") != 0) {
+		return 0;
+	}
+	return (long)track->duration * kbps * 125L;
+}
+
 static const msrv_ops_t *ops_for_tag(const char *tag) {
 	for (size_t i = 0; i < sizeof(SOURCES) / sizeof(SOURCES[0]); i++) {
 		if (tag && strcmp(SOURCES[i]->tag, tag) == 0) {
@@ -752,7 +762,7 @@ static bool prepare_track(const msrv_ops_t *ops, const msrv_item_t *track, char 
 		return false;
 	}
 
-	if (!msrvcache_start(ops->tag, track->id, url, ext, track->duration, path, size)) {
+	if (!msrvcache_start(ops->tag, track->id, url, ext, track->duration, expected_bytes(ops, track, ext), path, size)) {
 		return false;
 	}
 
@@ -793,7 +803,7 @@ static void do_play(const msrv_ops_t *ops, int index) {
 	}
 
 	char path[512];
-	if (!msrvcache_start(ops->tag, track->id, url, ext, track->duration, path, sizeof(path))) {
+	if (!msrvcache_start(ops->tag, track->id, url, ext, track->duration, expected_bytes(ops, track, ext), path, sizeof(path))) {
 		const char *why = msrvcache_last_error();
 		snprintf(result_error, sizeof(result_error), "%s", why && why[0] ? why : tr("download_failed"));
 		return;

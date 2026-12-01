@@ -680,8 +680,13 @@ static bool jf_list(msrv_list_t kind, const char *arg, int offset, int limit, ms
 		ik = MSRV_ITEM_ALBUM;
 		break;
 	case MSRV_L_ALBUM_TRACKS:
-		snprintf(path, sizeof(path), "%s&userId=%s&ParentId=%s%s&SortBy=ParentIndexNumber,IndexNumber,SortName",
-				 items, uid, q, track_fields);
+		// Not recursive: an album's tracks are its own children, and on
+		// Jellyfin 12.4 Recursive=true made this one request take 6-13 s
+		// instead of 0.05 s.
+		snprintf(path, sizeof(path),
+				 "/Items?EnableTotalRecordCount=true&ImageTypeLimit=1&userId=%s&ParentId=%s%s"
+				 "&SortBy=ParentIndexNumber,IndexNumber,SortName",
+				 uid, q, track_fields);
 		break;
 	case MSRV_L_PLAYLISTS:
 		snprintf(path, sizeof(path),
@@ -698,9 +703,12 @@ static bool jf_list(msrv_list_t kind, const char *arg, int offset, int limit, ms
 				 track_fields);
 		break;
 	case MSRV_L_MOST_PLAYED:
+		// No total count and one sort key: 3 s instead of 6 s on 12.4. The list
+		// stops at 100 anyway.
 		snprintf(path, sizeof(path),
-				 "%s&userId=%s%s%s&Filters=IsPlayed&SortBy=PlayCount,DatePlayed&SortOrder=Descending", items, uid,
-				 parent, track_fields);
+				 "/Items?Recursive=true&EnableTotalRecordCount=false&ImageTypeLimit=1&userId=%s%s%s"
+				 "&Filters=IsPlayed&SortBy=PlayCount&SortOrder=Descending",
+				 uid, parent, track_fields);
 		break;
 	case MSRV_L_SEARCH_TRACKS:
 		snprintf(path, sizeof(path), "%s&userId=%s%s%s&searchTerm=%s", items, uid, parent, track_fields, q);
@@ -786,6 +794,13 @@ static bool jf_stream_url(const msrv_item_t *t, char *url, size_t url_size, char
 	return true;
 }
 
+static int jf_transcode_kbps(void) {
+	pthread_mutex_lock(&lock);
+	int q = S.quality;
+	pthread_mutex_unlock(&lock);
+	return q > 0 ? q : 0;
+}
+
 static bool jf_cover_url(const char *cover, int px, char *url, size_t url_size) {
 	if (!cover || !cover[0]) {
 		return false;
@@ -815,6 +830,7 @@ const msrv_ops_t jellyfin_ops = {
 	.list = jf_list,
 	.stream_url = jf_stream_url,
 	.expected_ext = jf_expected_ext,
+	.transcode_kbps = jf_transcode_kbps,
 	.cover_url = jf_cover_url,
 	.last_error = jf_last_error,
 };

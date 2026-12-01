@@ -96,8 +96,12 @@ bool msrvcache_find(const char *tag, const char *id, char *out, size_t size);
 // network. `duration_secs` is the track duration according to the server: it
 // gives the bytes per second playback will consume, and hence how much must be
 // in hand before starting. 0 when unknown (a fixed prebuffer is used).
-bool msrvcache_start(const char *tag, const char *id, const char *url, const char *ext, int duration_secs, char *out,
-					 size_t size);
+// `expected_bytes`: the size the file should reach, when the caller can tell
+// (a constant-bitrate transcode: duration x bitrate). Used only when the server
+// sends no length -- Jellyfin streams transcodes chunked -- so the decoder can
+// still work out the track's length and the position. 0 when unknown.
+bool msrvcache_start(const char *tag, const char *id, const char *url, const char *ext, int duration_secs,
+					 long expected_bytes, char *out, size_t size);
 
 // Waits until no download is in progress. Only one runs at a time: a caller
 // prefetching the next track calls this before starting, otherwise it competes

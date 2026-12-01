@@ -2070,6 +2070,12 @@ static decoder_t *decoder_open_file(const char *filepath, decode_format_t format
 		// a Xing/Info header and the total is already in hand. Only when that
 		// is missing and the file is still downloading does this estimate
 		// instead of counting -- see mp3_growing_estimate().
+		// A Xing/Info frame whose frame count is 0: ffmpeg streaming into a pipe
+		// (a Jellyfin or Plex transcode) cannot go back and fill it in. That is
+		// "unknown", not "empty" -- read as 0 it left the clock at 0:00.
+		if (dec->impl.mp3->totalPCMFrameCount == 0) {
+			dec->impl.mp3->totalPCMFrameCount = DRMP3_UINT64_MAX;
+		}
 		if (dec->growing && dec->impl.mp3->totalPCMFrameCount == DRMP3_UINT64_MAX) {
 			dec->total_pcm_frames = mp3_growing_estimate(dec);
 		} else if (dec->impl.mp3->totalPCMFrameCount == DRMP3_UINT64_MAX &&

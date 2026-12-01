@@ -82,6 +82,9 @@ typedef struct {
 	// server: the queue needs the file's final name before the download starts.
 	void (*expected_ext)(const msrv_item_t *track, char *ext, size_t ext_size);
 
+	// The MP3 bitrate tracks are converted to now, in kbps; 0 for originals.
+	int (*transcode_kbps)(void);
+
 	// A picture's address for an item's `cover`, `px` square. The address
 	// carries its own credentials. False when the item has none.
 	bool (*cover_url)(const char *cover, int px, char *url, size_t url_size);
