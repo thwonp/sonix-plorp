@@ -42,6 +42,7 @@
 #include "src/system/playback/playlist.h"
 #include "src/system/playback/sleeptimer.h"
 #include "src/system/device/power.h"
+#include "src/system/streaming/msrvsync.h"
 #include "src/system/streaming/qobuzcache.h"
 #include "src/system/streaming/qobuzsync.h"
 #include "src/system/streaming/tidalcache.h"
@@ -401,6 +402,7 @@ static void refresh_now_playing_card(void) {
 	bool fav;
 	long qobuz_id = 0;
 	long tidal_id = 0;
+	char msrv_tag[16], msrv_id[MSRV_ID_MAX];
 	if (radio_current_station(&station)) {
 		fav = radio_fav_contains(station.uuid);
 	} else if (podcast) {
@@ -423,6 +425,9 @@ static void refresh_now_playing_card(void) {
 		// Reading the local database here would draw a star that disagrees with
 		// the one a tap fills.
 		fav = qobuzsync_is_favorite(qobuz_id);
+	} else if (!state.live && msrvsync_track_of(state.current_file, msrv_tag, sizeof(msrv_tag), msrv_id, sizeof(msrv_id))) {
+		// A Jellyfin or Plex track: the server's favourite, as on the player.
+		fav = msrvsync_is_favourite(msrv_tag, msrv_id, NULL);
 	} else {
 		fav = state.current_file[0] && library_fav_contains(state.current_file);
 	}
@@ -878,6 +883,12 @@ static void qp_fav_done(bool ok, const char *error, void *user) {
 	gui_post(qp_fav_error_async, NULL);
 }
 
+static void qp_msrv_fav_done(bool ok, void *user) {
+	(void)user;
+	snprintf(qp_fav_error, sizeof(qp_fav_error), "%s", ok ? "" : tr("msrv_change_refused"));
+	gui_post(qp_fav_error_async, NULL);
+}
+
 static void qp_tidal_fav_done(bool ok, const char *error, void *user) {
 	(void)user;
 	snprintf(qp_fav_error, sizeof(qp_fav_error), "%s",
@@ -937,6 +948,15 @@ static void star_cb(lv_event_t *e) {
 	if (tidal_id > 0) {
 		bool want = !tidalsync_is_favorite(tidal_id);
 		tidalsync_favorite_toggle(tidal_id, want, qp_tidal_fav_done, NULL);
+		refresh_now_playing_card();
+		player_refresh_now_playing();
+		return;
+	}
+
+	char msrv_tag[16], msrv_id[MSRV_ID_MAX];
+	if (msrvsync_track_of(state.current_file, msrv_tag, sizeof(msrv_tag), msrv_id, sizeof(msrv_id))) {
+		bool want = !msrvsync_is_favourite(msrv_tag, msrv_id, NULL);
+		msrvsync_favourite_set(msrv_tag, msrv_id, false, want, qp_msrv_fav_done, NULL);
 		refresh_now_playing_card();
 		player_refresh_now_playing();
 		return;

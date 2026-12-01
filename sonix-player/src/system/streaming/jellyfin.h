@@ -29,7 +29,8 @@ typedef struct {
 	char server_name[96];
 	char user[96];
 	char library_name[96];
-	int quality; // 0 = original, else MP3 kbps
+	int quality;	// 0 = original, else MP3 kbps
+	int dl_quality; // downloads, the same way
 	bool signed_in;
 } jellyfin_info_t;
 void jellyfin_info(jellyfin_info_t *out);
@@ -39,6 +40,7 @@ void jellyfin_info(jellyfin_info_t *out);
 void jellyfin_set_server(const char *server);
 void jellyfin_set_tailnet(const char *tailnet);
 void jellyfin_set_quality(int kbps);
+void jellyfin_set_download_quality(int kbps);
 
 // Checks that the address answers as a Jellyfin server and remembers which
 // server it is. Worker thread. Fills `name` with the server's name.

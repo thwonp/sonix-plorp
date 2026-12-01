@@ -52,6 +52,7 @@
 #include "src/system/streaming/podcaststate.h"
 #include "src/system/streaming/qobuzcache.h"
 #include "src/system/streaming/msrvcache.h"
+#include "src/system/streaming/msrvsync.h"
 #include "src/system/streaming/qobuzsync.h"
 #include "src/system/streaming/tidalcache.h"
 #include "src/system/streaming/tidalsync.h"
@@ -3633,6 +3634,15 @@ static void fav_refresh_async(void *user) {
 
 static void qobuz_favorites_changed(void) { gui_post(fav_refresh_async, NULL); }
 static void tidal_favorites_changed(void) { gui_post(fav_refresh_async, NULL); }
+static void msrv_favorites_changed(void) { gui_post(fav_refresh_async, NULL); }
+
+// The media server (Jellyfin, Plex) the loaded track is from, with its id: a
+// stream cache file or a download. Its star is the server's favourite.
+static bool current_msrv_track(char *tag, size_t tag_size, char *id, size_t id_size) {
+	device_state_t state;
+	device_state_get(&state);
+	return !state.live && msrvsync_track_of(state.current_file, tag, tag_size, id, id_size);
+}
 
 // The Qobuz id of the loaded track, 0 when what is playing does not come from
 // Qobuz. This is the question that splits the star and "add to playlist" in
@@ -3754,6 +3764,7 @@ static void update_fav_button(void) {
 	long qobuz_id = 0;
 	long tidal_id = 0;
 	long long feed_id = 0;
+	char msrv_tag[16], msrv_id[MSRV_ID_MAX];
 	if (radio_current_station(&station)) {
 		starred = radio_fav_contains(station.uuid);
 	} else if (podcast_current_feed(&feed_id, NULL)) {
@@ -3771,6 +3782,10 @@ static void update_fav_button(void) {
 	} else if ((tidal_id = current_tidal_track()) > 0) {
 		starred = tidalsync_is_favorite(tidal_id);
 		tidalsync_favorites_refresh(tidal_favorites_changed);
+	} else if (current_msrv_track(msrv_tag, sizeof(msrv_tag), msrv_id, sizeof(msrv_id))) {
+		// A server track: the server's favourite (msrvsync looks it up when
+		// the track starts, and redraws through msrv_favorites_changed).
+		starred = msrvsync_is_favourite(msrv_tag, msrv_id, NULL);
 	} else {
 		// device_state, not audio_get_current_file(): the star is drawn from
 		// one source and toggled from another, and when the two disagreed the
@@ -3821,6 +3836,12 @@ static void qobuz_fav_done(bool ok, const char *error, void *user) {
 static void tidal_fav_done(bool ok, const char *error, void *user) {
 	(void)user;
 	snprintf(fav_error, sizeof(fav_error), "%s", ok ? "" : (error && error[0] ? error : tr("tidal_favourites_failed")));
+	gui_post(fav_error_async, NULL);
+}
+
+static void msrv_fav_done(bool ok, void *user) {
+	(void)user;
+	snprintf(fav_error, sizeof(fav_error), "%s", ok ? "" : tr("msrv_change_refused"));
 	gui_post(fav_error_async, NULL);
 }
 
@@ -3875,6 +3896,15 @@ static void fav_btn_event_cb(lv_event_t *e) {
 		bool want = !tidalsync_is_favorite(tidal_id);
 		tidalsync_favorite_toggle(tidal_id, want, tidal_fav_done, NULL);
 		update_fav_button();
+		return;
+	}
+
+	// A Jellyfin or Plex track, streamed or downloaded: the server's favourite.
+	char msrv_tag[16], msrv_id[MSRV_ID_MAX];
+	if (msrvsync_track_of(state.current_file, msrv_tag, sizeof(msrv_tag), msrv_id, sizeof(msrv_id))) {
+		bool want = !msrvsync_is_favourite(msrv_tag, msrv_id, NULL);
+		msrvsync_favourite_set(msrv_tag, msrv_id, false, want, msrv_fav_done, NULL);
+		update_fav_button(); // the mirror has already flipped
 		return;
 	}
 
@@ -5123,6 +5153,7 @@ void player_sheet_attach_drag(lv_obj_t *obj, bool opening) {
 
 // Builds the player sheet: artwork, controls and the poll that drives them.
 void player_init(gui_config_t *cfg) {
+	msrvsync_set_changed_cb(msrv_favorites_changed);
 	// The artwork decodes on the shared worker; make sure it exists before
 	// the first track can be started. Safe to call more than once.
 	coverloader_start();

@@ -45,6 +45,7 @@ typedef struct {
 	char library[MSRV_ID_MAX];
 	char library_name[96];
 	int quality;
+	int dl_quality; // downloads: 0 = original, else MP3 kbps
 } session_t;
 
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
@@ -92,6 +93,8 @@ static void session_load(void) {
 #undef LOAD
 		if (strcmp(k, "quality") == 0) {
 			S.quality = atoi(v);
+		} else if (strcmp(k, "dl_quality") == 0) {
+			S.dl_quality = atoi(v);
 		}
 	}
 	fclose(f);
@@ -110,6 +113,7 @@ static void session_save(void) {
 	FIELDS(SAVE)
 #undef SAVE
 	fprintf(f, "quality = %d\n", S.quality);
+	fprintf(f, "dl_quality = %d\n", S.dl_quality);
 	if (fclose(f) == 0) {
 		rename(tmp, path);
 	}
@@ -297,6 +301,7 @@ void jellyfin_init(void) {
 	pthread_mutex_lock(&lock);
 	memset(&S, 0, sizeof(S));
 	S.quality = 192;
+	S.dl_quality = 192;
 	session_load();
 	if (!S.device_id[0]) {
 		// A stable id for this player, so the server lists it as one device
@@ -320,6 +325,7 @@ void jellyfin_info(jellyfin_info_t *out) {
 	snprintf(out->user, sizeof(out->user), "%s", S.user);
 	snprintf(out->library_name, sizeof(out->library_name), "%s", S.library_name);
 	out->quality = S.quality;
+	out->dl_quality = S.dl_quality;
 	out->signed_in = S.token[0] != '\0';
 	pthread_mutex_unlock(&lock);
 }
@@ -348,6 +354,13 @@ void jellyfin_set_tailnet(const char *tailnet) {
 void jellyfin_set_quality(int kbps) {
 	pthread_mutex_lock(&lock);
 	S.quality = kbps;
+	session_save();
+	pthread_mutex_unlock(&lock);
+}
+
+void jellyfin_set_download_quality(int kbps) {
+	pthread_mutex_lock(&lock);
+	S.dl_quality = kbps;
 	session_save();
 	pthread_mutex_unlock(&lock);
 }
@@ -591,6 +604,8 @@ static void read_item(const json_doc_t *doc, int it, msrv_item_kind_t kind, msrv
 	m->kind = kind;
 	json_obj_str(doc, it, "Id", m->id, sizeof(m->id));
 	json_obj_str(doc, it, "Name", m->title, sizeof(m->title));
+	int user_data = json_get(doc, it, "UserData");
+	m->favourite = user_data >= 0 && json_obj_bool(doc, user_data, "IsFavorite", false);
 	char tag[48] = "";
 	switch (kind) {
 	case MSRV_ITEM_TRACK: {
@@ -765,7 +780,8 @@ static void jf_expected_ext(const msrv_item_t *t, char *ext, size_t ext_size) {
 	}
 }
 
-static bool jf_stream_url(const msrv_item_t *t, char *url, size_t url_size, char *ext, size_t ext_size) {
+// The address of a track at `quality` (0 = the original file, else MP3 kbps).
+static bool url_for(const msrv_item_t *t, bool download, char *url, size_t url_size, char *ext, size_t ext_size) {
 	char at[200], token[128], uid[64], dev[40];
 	int quality;
 	if (!pick_base(at, sizeof(at))) {
@@ -775,7 +791,7 @@ static bool jf_stream_url(const msrv_item_t *t, char *url, size_t url_size, char
 	snprintf(token, sizeof(token), "%s", S.token);
 	snprintf(uid, sizeof(uid), "%s", S.user_id);
 	snprintf(dev, sizeof(dev), "%s", S.device_id);
-	quality = S.quality;
+	quality = download ? S.dl_quality : S.quality;
 	pthread_mutex_unlock(&lock);
 
 	if (quality <= 0 && t->ext[0]) {
@@ -792,6 +808,14 @@ static bool jf_stream_url(const msrv_item_t *t, char *url, size_t url_size, char
 			 at, t->id, uid, dev, kbps * 1000, token);
 	snprintf(ext, ext_size, "mp3");
 	return true;
+}
+
+static bool jf_stream_url(const msrv_item_t *t, char *url, size_t url_size, char *ext, size_t ext_size) {
+	return url_for(t, false, url, url_size, ext, ext_size);
+}
+
+static bool jf_download_url(const msrv_item_t *t, char *url, size_t url_size, char *ext, size_t ext_size) {
+	return url_for(t, true, url, url_size, ext, ext_size);
 }
 
 static int jf_transcode_kbps(void) {
@@ -823,6 +847,195 @@ static bool jf_cover_url(const char *cover, int px, char *url, size_t url_size) 
 	return true;
 }
 
+// ---------------------------------------------------------------------------
+// What plays, favourites, playlists (as Muse+ does them: plorpOS jellyfin.c)
+// ---------------------------------------------------------------------------
+
+static void user_id(char *out, size_t size) {
+	pthread_mutex_lock(&lock);
+	snprintf(out, size, "%s", S.user_id);
+	pthread_mutex_unlock(&lock);
+}
+
+// A request whose answer is not needed: did the server take it?
+static bool send(const char *method, const char *path, const char *json_body) {
+	char *body = NULL;
+	int status = 0;
+	bool ok = request(method, path, json_body, &body, &status);
+	free(body);
+	return ok;
+}
+
+// The reports, on msrvsync's worker only: Playing once per track, then
+// Progress, then Stopped -- which also counts the play past 90%. msrvsync sends
+// no "stopped" between two tracks of this server, so a new track stops the
+// last one here.
+static char rep_started[MSRV_ID_MAX]; // the track Playing was sent for
+static long rep_pos;				  // its last position, ms
+static bool rep_paused;
+
+static bool report(const char *what, const char *id, long at_ms, bool paused) {
+	char path[64], body[400];
+	snprintf(path, sizeof(path), "/Sessions/Playing%s", what);
+	snprintf(body, sizeof(body),
+			 "{\"ItemId\":\"%s\",\"PositionTicks\":%lld,\"IsPaused\":%s,\"CanSeek\":true,\"PlayMethod\":\"%s\"}", id,
+			 (long long)at_ms * 10000, paused ? "true" : "false", jf_transcode_kbps() ? "Transcode" : "DirectStream");
+	return send("POST", path, body);
+}
+
+static bool jf_timeline(const char *id, const char *state, long at_ms, long len_ms) {
+	(void)len_ms;
+	bool stop = strcmp(state, "stopped") == 0, paused = strcmp(state, "paused") == 0;
+	bool same = strcmp(rep_started, id) == 0;
+	bool ok = true;
+	if (rep_started[0] && (!same || stop)) {
+		ok = report("/Stopped", rep_started, stop && same ? at_ms : rep_pos, false);
+		rep_started[0] = '\0';
+	}
+	if (stop) {
+		return ok;
+	}
+	if (strcmp(rep_started, id) != 0) {
+		ok = report("", id, at_ms, paused);
+		snprintf(rep_started, sizeof(rep_started), "%s", id);
+	} else {
+		ok = report("/Progress", id, at_ms, paused);
+	}
+	rep_pos = at_ms;
+	rep_paused = paused;
+	return ok;
+}
+
+// A play made offline. With datePlayed the server adds one to the play count;
+// without it, it only marks the track played (Muse+, plorpos-vgr.5).
+static bool jf_scrobble(const char *id) {
+	char uid[64], path[300], iso[32];
+	user_id(uid, sizeof(uid));
+	time_t now = time(NULL);
+	struct tm tm;
+	gmtime_r(&now, &tm);
+	strftime(iso, sizeof(iso), "%Y-%m-%dT%H:%M:%S.000Z", &tm);
+	snprintf(path, sizeof(path), "/UserPlayedItems/%s?userId=%s&datePlayed=%s", id, uid, iso);
+	char *body = NULL;
+	int status = 0;
+	bool ok = request("POST", path, NULL, &body, &status);
+	free(body);
+	// A track the server no longer has is not worth keeping.
+	return ok || status == 404;
+}
+
+// Jellyfin 12.4 holds the playing item's user data as it was at Playing and
+// writes it back with every Progress and the Stopped, so a favourite changed
+// mid-track was undone within seconds. Stopped first (at 0, so a track starred
+// past 90% is not counted twice), the change, then a fresh Playing that reads
+// the new flag (Muse+, plorpos-vgr.20). Same worker as the reports.
+static bool jf_set_favourite(const char *id, bool album, bool on) {
+	char uid[64], path[200];
+	user_id(uid, sizeof(uid));
+	bool playing = !album && strcmp(id, rep_started) == 0;
+	if (playing) {
+		report("/Stopped", id, 0, false);
+	}
+	snprintf(path, sizeof(path), "/UserFavoriteItems/%s?userId=%s", id, uid);
+	bool ok = send(on ? "POST" : "DELETE", path, NULL);
+	if (playing) {
+		report("", id, rep_pos, rep_paused);
+	}
+	return ok;
+}
+
+static bool jf_get_favourite(const char *id, bool *on) {
+	char uid[64], path[200];
+	user_id(uid, sizeof(uid));
+	snprintf(path, sizeof(path), "/Items/%s?userId=%s", id, uid);
+	char *body;
+	json_doc_t doc;
+	if (!get_json(path, &body, &doc)) {
+		return false;
+	}
+	int user_data = json_get(&doc, json_root(&doc), "UserData");
+	bool known = user_data >= 0;
+	*on = known && json_obj_bool(&doc, user_data, "IsFavorite", false);
+	json_free(&doc);
+	free(body);
+	return known;
+}
+
+static bool jf_pl_create(const char *name, const char *track_id, char *id_out, size_t id_size) {
+	char uid[64], nm[400], body[700];
+	user_id(uid, sizeof(uid));
+	json_escape(name, nm, sizeof(nm));
+	snprintf(body, sizeof(body), "{\"Name\":\"%s\",\"UserId\":\"%s\",\"MediaType\":\"Audio\",\"Ids\":[\"%s\"]}", nm, uid,
+			 track_id);
+	char *answer = NULL;
+	int status = 0;
+	id_out[0] = '\0';
+	if (request("POST", "/Playlists", body, &answer, &status) && answer) {
+		json_doc_t doc;
+		if (json_parse(answer, &doc)) {
+			json_obj_str(&doc, json_root(&doc), "Id", id_out, id_size);
+			json_free(&doc);
+		}
+	}
+	free(answer);
+	return id_out[0] != '\0';
+}
+
+static bool jf_pl_add(const char *playlist_id, const char *track_id) {
+	char uid[64], path[300];
+	user_id(uid, sizeof(uid));
+	snprintf(path, sizeof(path), "/Playlists/%s/Items?ids=%s&userId=%s", playlist_id, track_id, uid);
+	return send("POST", path, NULL);
+}
+
+// By the entry's PlaylistItemId, which is what an edit names: found by reading
+// the playlist. The first entry of that track goes.
+static bool jf_pl_remove(const char *playlist_id, const char *track_id) {
+	char uid[64], path[300], entry[64] = "";
+	user_id(uid, sizeof(uid));
+	snprintf(path, sizeof(path), "/Playlists/%s/Items?userId=%s&EnableUserData=false&EnableImages=false", playlist_id,
+			 uid);
+	char *body;
+	json_doc_t doc;
+	if (!get_json(path, &body, &doc)) {
+		return false;
+	}
+	int items = json_get(&doc, json_root(&doc), "Items");
+	for (int i = 0; i < json_len(&doc, items) && !entry[0]; i++) {
+		int it = json_at(&doc, items, i);
+		char id[MSRV_ID_MAX] = "";
+		json_obj_str(&doc, it, "Id", id, sizeof(id));
+		if (strcmp(id, track_id) == 0) {
+			json_obj_str(&doc, it, "PlaylistItemId", entry, sizeof(entry));
+		}
+	}
+	json_free(&doc);
+	free(body);
+	if (!entry[0]) {
+		return true; // not there (any more): nothing to do
+	}
+	snprintf(path, sizeof(path), "/Playlists/%s/Items?entryIds=%s", playlist_id, entry);
+	return send("DELETE", path, NULL);
+}
+
+static bool jf_pl_rename(const char *playlist_id, const char *name) {
+	char nm[400], body[500], path[120];
+	json_escape(name, nm, sizeof(nm));
+	snprintf(body, sizeof(body), "{\"Name\":\"%s\"}", nm);
+	snprintf(path, sizeof(path), "/Playlists/%s", playlist_id);
+	return send("POST", path, body);
+}
+
+static bool jf_pl_delete(const char *playlist_id) {
+	char path[120];
+	snprintf(path, sizeof(path), "/Items/%s", playlist_id);
+	return send("DELETE", path, NULL);
+}
+
+// Jellyfin has no server-wide switch for downloads that the stream address
+// minds: a file this account can play, it can keep.
+static bool jf_downloads_allowed(void) { return true; }
+
 const msrv_ops_t jellyfin_ops = {
 	.tag = "jellyfin",
 	.name_key = "jellyfin",
@@ -833,4 +1046,17 @@ const msrv_ops_t jellyfin_ops = {
 	.transcode_kbps = jf_transcode_kbps,
 	.cover_url = jf_cover_url,
 	.last_error = jf_last_error,
+	.timeline = jf_timeline,
+	.timeline_ms = 10000,
+	.scrobble = jf_scrobble,
+	.set_favourite = jf_set_favourite,
+	.get_favourite = jf_get_favourite,
+	.pl_create = jf_pl_create,
+	.pl_add = jf_pl_add,
+	.pl_remove = jf_pl_remove,
+	.pl_rename = jf_pl_rename,
+	.pl_delete = jf_pl_delete,
+	.folder = "Jellyfin",
+	.downloads_allowed = jf_downloads_allowed,
+	.download_url = jf_download_url,
 };

@@ -34,6 +34,7 @@ static lv_obj_t *library_value;
 static lv_obj_t *signout_row;
 static lv_obj_t *signout_value;
 static msrvui_quality_t *quality;
+static msrvui_quality_t *dl_quality;
 
 static void refresh(void);
 
@@ -327,7 +328,16 @@ static int quality_get(void) {
 	return info.quality;
 }
 
-static void quality_refresh(void) { msrvui_quality_refresh(quality); }
+static int dl_quality_get(void) {
+	jellyfin_info_t info;
+	jellyfin_info(&info);
+	return info.dl_quality;
+}
+
+static void quality_refresh(void) {
+	msrvui_quality_refresh(quality);
+	msrvui_quality_refresh(dl_quality);
+}
 
 static void refresh(void) {
 	jellyfin_info_t info;
@@ -371,7 +381,9 @@ void jellyfinsetup_init(gui_config_t *cfg, void (*changed_cb)(void)) {
 	qc_row = settingsrow_add(c, "jellyfin_sign_in_qc", NULL, qc_row_cb, NULL);
 	password_row = settingsrow_add(c, "jellyfin_sign_in_password", NULL, password_row_cb, NULL);
 	library_row = settingsrow_add(c, "jellyfin_library", &library_value, library_row_cb, NULL);
-	quality = msrvui_quality_card(c, quality_get, jellyfin_set_quality);
+	quality = msrvui_quality_card(c, "audio_quality", "msrv_quality_note", quality_get, jellyfin_set_quality);
+	dl_quality = msrvui_quality_card(c, "msrv_download_quality", "msrv_download_quality_note", dl_quality_get,
+									 jellyfin_set_download_quality);
 	signout_row = settingsrow_add(c, "jellyfin_sign_out", &signout_value, signout_row_cb, NULL);
 
 	library_screen = lv_obj_create(NULL);

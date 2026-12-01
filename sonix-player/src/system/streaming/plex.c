@@ -45,6 +45,7 @@ typedef struct {
 	char library[MSRV_ID_MAX];
 	char library_name[96];
 	int quality;
+	int dl_quality; // downloads: 0 = original, else MP3 kbps
 } session_t;
 
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
@@ -101,6 +102,8 @@ static void session_load(void) {
 #undef LOAD
 		if (strcmp(k, "quality") == 0) {
 			S.quality = atoi(v);
+		} else if (strcmp(k, "dl_quality") == 0) {
+			S.dl_quality = atoi(v);
 		}
 	}
 	fclose(f);
@@ -119,6 +122,7 @@ static void session_save(void) {
 	FIELDS(SAVE)
 #undef SAVE
 	fprintf(f, "quality = %d\n", S.quality);
+	fprintf(f, "dl_quality = %d\n", S.dl_quality);
 	if (fclose(f) == 0) {
 		rename(tmp, path);
 	}
@@ -285,8 +289,9 @@ static void drop_base(void) {
 	pthread_mutex_unlock(&lock);
 }
 
-// A request to the chosen server, wherever it answers.
-static bool server_get(const char *path, char **out) {
+// A request to the chosen server, wherever it answers. `*status` gets the code
+// when given.
+static bool server_req(const char *method, const char *path, char **out, int *status_out) {
 	for (int attempt = 0; attempt < 2; attempt++) {
 		char at[200], token[128], url[1200];
 		if (!pick_base(at, sizeof(at))) {
@@ -298,18 +303,26 @@ static bool server_get(const char *path, char **out) {
 		snprintf(url, sizeof(url), "%s%s", at, path);
 		int status = 0;
 		char *body = NULL;
-		if (request_url(url, "GET", token, &body, TIMEOUT, &status)) {
+		if (request_url(url, method, token, &body, TIMEOUT, &status)) {
+			if (status_out) {
+				*status_out = status;
+			}
 			if (status == 401) {
 				free(body);
 				last_err = "msrv_signed_out";
 				return false;
 			}
-			if (status >= 400 || !body) {
+			bool get = strcmp(method, "GET") == 0;
+			if (status >= 400 || (get && !body)) {
 				free(body);
 				last_err = "msrv_server_error";
 				return false;
 			}
-			*out = body;
+			if (out) {
+				*out = body;
+			} else {
+				free(body);
+			}
 			return true;
 		}
 		free(body);
@@ -319,6 +332,8 @@ static bool server_get(const char *path, char **out) {
 	return false;
 }
 
+static bool server_get(const char *path, char **out) { return server_req("GET", path, out, NULL); }
+
 // ---------------------------------------------------------------------------
 // Setup
 // ---------------------------------------------------------------------------
@@ -327,6 +342,7 @@ void plex_init(void) {
 	pthread_mutex_lock(&lock);
 	memset(&S, 0, sizeof(S));
 	S.quality = 192;
+	S.dl_quality = 192;
 	session_load();
 	if (!S.client_id[0]) {
 		srand((unsigned)time(NULL) ^ ((unsigned)getpid() << 8));
@@ -347,6 +363,7 @@ void plex_info(plex_info_t *out) {
 	snprintf(out->user, sizeof(out->user), "%s", S.user);
 	snprintf(out->library_name, sizeof(out->library_name), "%s", S.library_name);
 	out->quality = S.quality;
+	out->dl_quality = S.dl_quality;
 	out->signed_in = S.account_token[0] != '\0';
 	out->have_server = S.server_id[0] != '\0';
 	pthread_mutex_unlock(&lock);
@@ -363,6 +380,13 @@ void plex_set_tailnet(const char *tailnet) {
 void plex_set_quality(int kbps) {
 	pthread_mutex_lock(&lock);
 	S.quality = kbps;
+	session_save();
+	pthread_mutex_unlock(&lock);
+}
+
+void plex_set_download_quality(int kbps) {
+	pthread_mutex_lock(&lock);
+	S.dl_quality = kbps;
 	session_save();
 	pthread_mutex_unlock(&lock);
 }
@@ -460,6 +484,7 @@ void plex_logout(void) {
 	memset(&S, 0, sizeof(S));
 	snprintf(S.client_id, sizeof(S.client_id), "%s", cid);
 	S.quality = 192;
+	S.dl_quality = 192;
 	base[0] = '\0';
 	session_save();
 	pthread_mutex_unlock(&lock);
@@ -615,6 +640,8 @@ static void read_item(const json_doc_t *doc, int it, msrv_item_kind_t kind, msrv
 	m->kind = kind;
 	json_obj_str(doc, it, "ratingKey", m->id, sizeof(m->id));
 	json_obj_str(doc, it, "title", m->title, sizeof(m->title));
+	// Loved, as Plexamp does a favourite: rated 10.
+	m->favourite = json_double(doc, json_get(doc, it, "userRating"), 0) >= 10.0;
 	switch (kind) {
 	case MSRV_ITEM_TRACK: {
 		// The track's own artist when it has one ("originalTitle"), else the
@@ -644,6 +671,7 @@ static void read_item(const json_doc_t *doc, int it, msrv_item_kind_t kind, msrv
 		break;
 	case MSRV_ITEM_PLAYLIST:
 		m->number = (int)json_obj_long(doc, it, "leafCount", 0);
+		m->smart = json_obj_bool(doc, it, "smart", false);
 		if (json_obj_str(doc, it, "composite", m->cover, sizeof(m->cover)) && m->cover[0]) {
 			return;
 		}
@@ -750,7 +778,7 @@ static void px_expected_ext(const msrv_item_t *t, char *ext, size_t ext_size) {
 	snprintf(ext, ext_size, "%s", quality <= 0 && t->ext[0] && t->media[0] ? t->ext : "mp3");
 }
 
-static bool px_stream_url(const msrv_item_t *t, char *url, size_t url_size, char *ext, size_t ext_size) {
+static bool url_for(const msrv_item_t *t, bool download, char *url, size_t url_size, char *ext, size_t ext_size) {
 	char at[200], token[128], cid[40];
 	int quality;
 	if (!pick_base(at, sizeof(at))) {
@@ -759,10 +787,10 @@ static bool px_stream_url(const msrv_item_t *t, char *url, size_t url_size, char
 	pthread_mutex_lock(&lock);
 	snprintf(token, sizeof(token), "%s", S.server_token);
 	snprintf(cid, sizeof(cid), "%s", S.client_id);
-	quality = S.quality;
+	quality = download ? S.dl_quality : S.quality;
 	pthread_mutex_unlock(&lock);
 
-	px_expected_ext(t, ext, ext_size);
+	snprintf(ext, ext_size, "%s", quality <= 0 && t->ext[0] && t->media[0] ? t->ext : "mp3");
 	if (quality <= 0 && t->media[0] && t->ext[0]) {
 		snprintf(url, url_size, "%s%s?X-Plex-Token=%s", at, t->media, token);
 		return true;
@@ -777,6 +805,14 @@ static bool px_stream_url(const msrv_item_t *t, char *url, size_t url_size, char
 			 "&X-Plex-Token=%s",
 			 at, t->id, quality > 0 ? quality : 320, session, session, cid, token);
 	return true;
+}
+
+static bool px_stream_url(const msrv_item_t *t, char *url, size_t url_size, char *ext, size_t ext_size) {
+	return url_for(t, false, url, url_size, ext, ext_size);
+}
+
+static bool px_download_url(const msrv_item_t *t, char *url, size_t url_size, char *ext, size_t ext_size) {
+	return url_for(t, true, url, url_size, ext, ext_size);
 }
 
 static int px_transcode_kbps(void) {
@@ -804,6 +840,156 @@ static bool px_cover_url(const char *cover, int px, char *url, size_t url_size) 
 	return true;
 }
 
+// ---------------------------------------------------------------------------
+// What plays, favourites, playlists (as Muse+ does them: plorpOS plex.c)
+// ---------------------------------------------------------------------------
+
+// Plex counts the play itself from a timeline past 90%; msrvsync sends one the
+// moment it crosses, and never a separate scrobble while online (that counted
+// twice). Nor a "stopped" between two Plex tracks: it ends the user's
+// transcode on the server, the next track's included (plorpos-1lw.13).
+static bool px_timeline(const char *id, const char *state, long at_ms, long len_ms) {
+	char path[400];
+	snprintf(path, sizeof(path),
+			 "/:/timeline?ratingKey=%s&key=%%2Flibrary%%2Fmetadata%%2F%s&state=%s&time=%ld&duration=%ld"
+			 "&identifier=com.plexapp.plugins.library",
+			 id, id, state, at_ms, len_ms);
+	return server_req("GET", path, NULL, NULL);
+}
+
+// A play made offline: no timeline went for it, so Plex counts this once.
+static bool px_scrobble(const char *id) {
+	char path[200];
+	int status = 0;
+	snprintf(path, sizeof(path), "/:/scrobble?identifier=com.plexapp.plugins.library&key=%s", id);
+	return server_req("GET", path, NULL, &status) || status == 404;
+}
+
+static bool px_set_favourite(const char *id, bool album, bool on) {
+	(void)album;
+	char path[200];
+	snprintf(path, sizeof(path), "/:/rate?key=%s&identifier=com.plexapp.plugins.library&rating=%d", id, on ? 10 : -1);
+	return server_req("PUT", path, NULL, NULL);
+}
+
+static bool px_get_favourite(const char *id, bool *on) {
+	char path[120], *body = NULL;
+	snprintf(path, sizeof(path), "/library/metadata/%s", id);
+	if (!server_get(path, &body)) {
+		return false;
+	}
+	json_doc_t doc;
+	bool known = false;
+	if (json_parse(body, &doc)) {
+		int it = json_path(&doc, json_root(&doc), "MediaContainer.Metadata.0");
+		known = it >= 0;
+		*on = json_double(&doc, json_get(&doc, it, "userRating"), 0) >= 10.0;
+		json_free(&doc);
+	}
+	free(body);
+	return known;
+}
+
+// "server://<machine>/com.plexapp.plugins.library/library/metadata/<id>",
+// encoded, for a playlist's uri= parameter.
+static void pl_uri(const char *track_id, char *out, size_t size) {
+	char machine[64], raw[300];
+	pthread_mutex_lock(&lock);
+	snprintf(machine, sizeof(machine), "%s", S.server_id);
+	pthread_mutex_unlock(&lock);
+	snprintf(raw, sizeof(raw), "server://%s/com.plexapp.plugins.library/library/metadata/%s", machine, track_id);
+	http_url_encode(raw, out, size);
+}
+
+static bool px_pl_create(const char *name, const char *track_id, char *id_out, size_t id_size) {
+	char title[400], uri[500], path[1000], *body = NULL;
+	http_url_encode(name, title, sizeof(title));
+	pl_uri(track_id, uri, sizeof(uri));
+	snprintf(path, sizeof(path), "/playlists?type=audio&smart=0&title=%s&uri=%s", title, uri);
+	id_out[0] = '\0';
+	if (server_req("POST", path, &body, NULL) && body) {
+		json_doc_t doc;
+		if (json_parse(body, &doc)) {
+			json_str(&doc, json_path(&doc, json_root(&doc), "MediaContainer.Metadata.0.ratingKey"), id_out, id_size);
+			json_free(&doc);
+		}
+	}
+	free(body);
+	return id_out[0] != '\0';
+}
+
+static bool px_pl_add(const char *playlist_id, const char *track_id) {
+	char uri[500], path[700];
+	pl_uri(track_id, uri, sizeof(uri));
+	snprintf(path, sizeof(path), "/playlists/%s/items?uri=%s", playlist_id, uri);
+	return server_req("PUT", path, NULL, NULL);
+}
+
+// By the entry's playlistItemID, found by reading the playlist.
+static bool px_pl_remove(const char *playlist_id, const char *track_id) {
+	char path[200], entry[32] = "", *body = NULL;
+	snprintf(path, sizeof(path), "/playlists/%s/items", playlist_id);
+	if (!server_get(path, &body)) {
+		return false;
+	}
+	json_doc_t doc;
+	if (json_parse(body, &doc)) {
+		int items = json_path(&doc, json_root(&doc), "MediaContainer.Metadata");
+		for (int i = 0; i < json_len(&doc, items) && !entry[0]; i++) {
+			int it = json_at(&doc, items, i);
+			char key[MSRV_ID_MAX] = "";
+			json_obj_str(&doc, it, "ratingKey", key, sizeof(key));
+			if (strcmp(key, track_id) == 0) {
+				long item = json_obj_long(&doc, it, "playlistItemID", 0);
+				if (item > 0) {
+					snprintf(entry, sizeof(entry), "%ld", item);
+				}
+			}
+		}
+		json_free(&doc);
+	}
+	free(body);
+	if (!entry[0]) {
+		return true; // not there (any more)
+	}
+	snprintf(path, sizeof(path), "/playlists/%s/items/%s", playlist_id, entry);
+	return server_req("DELETE", path, NULL, NULL);
+}
+
+static bool px_pl_rename(const char *playlist_id, const char *name) {
+	char title[400], path[500];
+	http_url_encode(name, title, sizeof(title));
+	snprintf(path, sizeof(path), "/playlists/%s?title=%s", playlist_id, title);
+	return server_req("PUT", path, NULL, NULL);
+}
+
+static bool px_pl_delete(const char *playlist_id) {
+	char path[120];
+	snprintf(path, sizeof(path), "/playlists/%s", playlist_id);
+	return server_req("DELETE", path, NULL, NULL);
+}
+
+// The server owner can forbid downloads ("allowSync": false on the server's
+// root). Refused then, as Muse+ does. Not said at all: allowed.
+static bool px_downloads_allowed(void) {
+	char *body = NULL;
+	if (!server_get("/", &body)) {
+		return false;
+	}
+	bool allowed = true;
+	json_doc_t doc;
+	if (json_parse(body, &doc)) {
+		int mc = json_get(&doc, json_root(&doc), "MediaContainer");
+		allowed = json_obj_bool(&doc, mc, "allowSync", true);
+		json_free(&doc);
+	}
+	free(body);
+	if (!allowed) {
+		last_err = "msrv_downloads_not_allowed";
+	}
+	return allowed;
+}
+
 const msrv_ops_t plex_ops = {
 	.tag = "plex",
 	.name_key = "plex",
@@ -814,4 +1000,17 @@ const msrv_ops_t plex_ops = {
 	.transcode_kbps = px_transcode_kbps,
 	.cover_url = px_cover_url,
 	.last_error = px_last_error,
+	.timeline = px_timeline,
+	.timeline_ms = 5000,
+	.scrobble = px_scrobble,
+	.set_favourite = px_set_favourite,
+	.get_favourite = px_get_favourite,
+	.pl_create = px_pl_create,
+	.pl_add = px_pl_add,
+	.pl_remove = px_pl_remove,
+	.pl_rename = px_pl_rename,
+	.pl_delete = px_pl_delete,
+	.folder = "Plex",
+	.downloads_allowed = px_downloads_allowed,
+	.download_url = px_download_url,
 };

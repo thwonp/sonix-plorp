@@ -40,6 +40,7 @@
 #include "src/system/core/panel.h"
 #include "src/system/streaming/qobuzcache.h"
 #include "src/system/streaming/msrvcache.h"
+#include "src/system/streaming/msrvdl.h"
 #include "src/system/streaming/podcastcache.h"
 #include "src/system/streaming/podcastsubs.h"
 #include "src/system/streaming/podcastlists.h"
@@ -828,6 +829,7 @@ static void card_databases_detach(void) {
 	podcaststate_set_root(NULL);
 	podcastlists_set_root(NULL);
 	abs_set_root(NULL); // stops a download writing to the card
+	msrvdl_set_root(NULL);
 	abssync_forget();
 
 	logging_suspend_for_usb(); // closes the on-card log file
@@ -879,6 +881,7 @@ static void card_databases_attach(const char *root) {
 	dlna_set_root(root);
 	gbdb_set_root(root);
 	abs_set_root(root);
+	msrvdl_set_root(root);
 	abssync_forget();
 
 	// The log, from the setting rather than from a remembered flag: a flag does

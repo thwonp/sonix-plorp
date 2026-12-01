@@ -29,7 +29,8 @@ typedef struct {
 	char tailnet[160];
 	char user[96];
 	char library_name[96];
-	int quality; // 0 = original, else MP3 kbps
+	int quality;	// 0 = original, else MP3 kbps
+	int dl_quality; // downloads, the same way
 	bool signed_in;
 	bool have_server;
 } plex_info_t;
@@ -37,6 +38,7 @@ void plex_info(plex_info_t *out);
 
 void plex_set_tailnet(const char *tailnet);
 void plex_set_quality(int kbps);
+void plex_set_download_quality(int kbps);
 
 // PIN sign-in. begin() gives the code to enter at plex.tv/link; poll() is true
 // once it was entered (and the account is then signed in), false while

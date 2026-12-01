@@ -9,12 +9,16 @@
 
 #include "src/gui/fonts/fonts.h"
 #include "src/gui/nowplaying/player.h"
+#include "src/gui/shell/confirm.h"
 #include "src/gui/shell/icons.h"
 #include "src/gui/shell/keyboard.h"
+#include "src/gui/shell/popover.h"
 #include "src/gui/shell/settingsrow.h"
 #include "src/gui/shell/spinner.h"
 #include "src/gui/shell/switcher.h"
 #include "src/gui/shell/theme.h"
+#include "src/gui/shell/toast.h"
+#include "src/gui/streaming/msrvui.h"
 #include "src/gui/streaming/qobuzart.h"
 #include "src/gui/wireless/wifisettings.h"
 #include "src/system/core/lang.h"
@@ -25,9 +29,10 @@
 #include "src/system/net/wifitransfer.h"
 #include "src/system/playback/device_state.h"
 #include "src/system/playback/playlist.h"
-#include "src/system/streaming/jellyfin.h"
-#include "src/system/streaming/plex.h"
+#include "src/system/library/library.h"
 #include "src/system/streaming/msrvcache.h"
+#include "src/system/streaming/msrvdl.h"
+#include "src/system/streaming/msrvsync.h"
 #include "src/system/streaming/streamturn.h"
 
 // ---------------------------------------------------------------------------
@@ -51,12 +56,6 @@
 #define URL_MAX 1024
 #define TAG_MAX 16
 
-// Every server this page knows, by tag. A queue outlives browsing, so the
-// prefetch looks its server up here rather than trusting `current`.
-static const msrv_ops_t *const SOURCES[] = {
-	&jellyfin_ops,
-	&plex_ops,
-};
 
 // A constant-bitrate MP3 transcode's size, for servers that stream it without
 // a length (see msrvcache_start).
@@ -68,14 +67,10 @@ static long expected_bytes(const msrv_ops_t *ops, const msrv_item_t *track, cons
 	return (long)track->duration * kbps * 125L;
 }
 
-static const msrv_ops_t *ops_for_tag(const char *tag) {
-	for (size_t i = 0; i < sizeof(SOURCES) / sizeof(SOURCES[0]); i++) {
-		if (tag && strcmp(SOURCES[i]->tag, tag) == 0) {
-			return SOURCES[i];
-		}
-	}
-	return NULL;
-}
+// Every server this player knows, by tag (msrvsync.c). A queue outlives
+// browsing, so the prefetch looks its server up there rather than trusting
+// `current`.
+#define ops_for_tag msrvsync_ops
 
 lv_obj_t *msrv_home_screen;
 lv_obj_t *msrv_list_screen;
@@ -93,6 +88,13 @@ typedef enum {
 	JOB_NONE = 0,
 	JOB_LIST,
 	JOB_PLAY,
+	JOB_PL_LOAD,   // the playlists, for the picker
+	JOB_PL_ADD,	   // arg = playlist id, text = its name, item = the track
+	JOB_PL_CREATE, // text = the name, item = the first track
+	JOB_PL_REMOVE, // arg = playlist id, item = the track
+	JOB_PL_RENAME, // item = the playlist, text = the new name
+	JOB_PL_DELETE, // item = the playlist
+	JOB_DOWNLOAD,  // item = a track, an album or a playlist
 } job_kind_t;
 
 typedef struct {
@@ -103,6 +105,8 @@ typedef struct {
 	char title[160];	   // what the list page is called
 	int index;			   // JOB_PLAY: which row playback starts from
 	int offset;			   // first entry of this page: 0 = new list
+	char text[160];		   // a playlist name
+	msrv_item_t item;	   // what a row menu acted on
 } job_t;
 
 static pthread_mutex_t job_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -121,6 +125,8 @@ static msrv_list_t result_list;
 static const msrv_ops_t *result_ops;
 static char result_error[256];
 static char result_title[160];
+static char result_note[256]; // a toast for an edit that went through
+static bool result_reload;	  // and whether the list on screen is now stale
 
 // What the list on screen is, so a row tap knows what to do and with whom.
 static msrv_list_t list_kind;
@@ -215,10 +221,151 @@ static bool list_is_tracks(msrv_list_t kind) {
 }
 
 // ---------------------------------------------------------------------------
-// ROW MENU: not yet. Favourites and playlist edits come later; when they do,
-// the per-row ellipsis goes in make_row() (see qobuzpage.c row_menu_cb /
-// row_menu_kind) and its actions run through msrv_ops_t calls on the worker.
+// the row menu
+//
+// Tracks: favourite, add to a playlist, download, and -- in a playlist of the
+// user's own -- remove from it. Albums: favourite, download. Playlists:
+// download, and for one that is not smart, rename and delete. The edits run on
+// the worker and the list is read again where it changed; a favourite goes
+// through msrvsync, whose mirror flips at once.
 // ---------------------------------------------------------------------------
+
+static void run(const job_t *job);
+static void reload_list(void);
+static void open_picker(void);
+static void fill_picker(void);
+static const char *current_list_arg(void);
+static bool current_list_smart(void);
+
+static msrv_item_t menu_item; // a copy: the list may be read again under the menu
+static const msrv_ops_t *menu_ops;
+static msrv_list_t menu_list;
+static char menu_list_arg[256];
+
+static void menu_job(job_kind_t kind, const char *arg, const char *text) {
+	job_t job = {0};
+	job.kind = kind;
+	job.ops = menu_ops;
+	job.item = menu_item;
+	snprintf(job.arg, sizeof(job.arg), "%s", arg ? arg : "");
+	snprintf(job.text, sizeof(job.text), "%s", text ? text : "");
+	run(&job);
+}
+
+// ok in bit 0, on in bit 1.
+static void fav_done_async(void *user) {
+	int r = (int)(intptr_t)user;
+	if (!(r & 1)) {
+		gui_notify_popup("msrv_change_refused");
+		return;
+	}
+	if (r & 2) {
+		toast_success("added_to_favourites");
+	} else if (lv_screen_active() == list_screen && (list_kind == MSRV_L_FAV_TRACKS || list_kind == MSRV_L_FAV_ALBUMS)) {
+		reload_list();
+	}
+}
+
+static void fav_done(bool ok, void *user) {
+	gui_post(fav_done_async, (void *)(intptr_t)((ok ? 1 : 0) | ((intptr_t)user ? 2 : 0)));
+}
+
+static void do_fav(void *user) {
+	bool on = (bool)(intptr_t)user;
+	msrvsync_favourite_set(menu_ops->tag, menu_item.id, menu_item.kind == MSRV_ITEM_ALBUM, on, fav_done,
+						   (void *)(intptr_t)on);
+}
+
+static void do_add_to_playlist(void *user) {
+	(void)user;
+	open_picker();
+}
+
+static void do_download(void *user) {
+	(void)user;
+	menu_job(JOB_DOWNLOAD, NULL, NULL);
+}
+
+static void do_remove_from_playlist(void *user) {
+	(void)user;
+	menu_job(JOB_PL_REMOVE, menu_list_arg, NULL);
+}
+
+static void ask_remove_from_playlist(void *user) {
+	(void)user;
+	char message[300];
+	snprintf(message, sizeof(message), tr("msrv_remove_from_playlist_confirm"), menu_item.title);
+	confirm_show("medialist_remove_from_playlist", message, "remove", do_remove_from_playlist, NULL);
+}
+
+static void rename_accepted(const char *text) {
+	if (text && text[0] && strcmp(text, menu_item.title) != 0) {
+		menu_job(JOB_PL_RENAME, NULL, text);
+	}
+}
+
+static void do_rename(void *user) {
+	(void)user;
+	msrvui_entry_open("rename", "playlist_name", menu_item.title, list_screen, rename_accepted);
+}
+
+static void do_delete_playlist(void *user) {
+	(void)user;
+	menu_job(JOB_PL_DELETE, NULL, NULL);
+}
+
+static void ask_delete_playlist(void *user) {
+	(void)user;
+	char message[300];
+	snprintf(message, sizeof(message), tr("msrv_delete_playlist_confirm"), menu_item.title);
+	confirm_show("delete_playlist", message, "delete", do_delete_playlist, NULL);
+}
+
+static void row_menu_cb(lv_event_t *e) {
+	lv_event_stop_bubbling(e); // the tap belongs to the menu, not to the row
+	if (switcher_back_drag_active() || player_sheet_drag_active()) {
+		return;
+	}
+	int index = (int)(intptr_t)lv_event_get_user_data(e);
+	if (index < 0 || index >= result_count || !list_ops) {
+		return;
+	}
+	menu_item = result_items[index];
+	menu_ops = list_ops;
+	menu_list = list_kind;
+	snprintf(menu_list_arg, sizeof(menu_list_arg), "%s", current_list_arg());
+
+	popover_item_t items[5];
+	int n = 0;
+	memset(items, 0, sizeof(items));
+	bool fav = msrvsync_is_favourite(menu_ops->tag, menu_item.id, NULL);
+	switch (menu_item.kind) {
+	case MSRV_ITEM_TRACK:
+		items[n++] = (popover_item_t){fav ? "remove_from_favourites" : "medialist_add_to_favourites", do_fav,
+									  (void *)(intptr_t)!fav, false};
+		items[n++] = (popover_item_t){"add_to_playlist", do_add_to_playlist, NULL, false};
+		items[n++] = (popover_item_t){"podcast_download", do_download, NULL, false};
+		if (menu_list == MSRV_L_PLAYLIST_TRACKS && !current_list_smart()) {
+			items[n++] = (popover_item_t){"medialist_remove_from_playlist", ask_remove_from_playlist, NULL, false};
+		}
+		break;
+	case MSRV_ITEM_ALBUM:
+		items[n++] = (popover_item_t){fav ? "remove_from_favourites" : "medialist_add_to_favourites", do_fav,
+									  (void *)(intptr_t)!fav, false};
+		items[n++] = (popover_item_t){"podcast_download", do_download, NULL, false};
+		break;
+	case MSRV_ITEM_PLAYLIST:
+		items[n++] = (popover_item_t){"podcast_download", do_download, NULL, false};
+		if (!menu_item.smart) {
+			items[n++] = (popover_item_t){"rename", do_rename, NULL, false};
+			items[n++] = (popover_item_t){"delete_playlist", ask_delete_playlist, NULL, false};
+		}
+		break;
+	case MSRV_ITEM_ARTIST:
+		return;
+	}
+	popover_show(lv_event_get_current_target(e), items, n);
+}
 
 #define ROW_THUMB 60
 
@@ -476,7 +623,22 @@ static lv_obj_t *make_row(const char *name, const char *detail, const char *cove
 		lv_obj_set_style_text_font(sub, &font_ui_18, 0);
 	}
 
-	// ROW MENU goes here (see the note above).
+	// The ellipsis: what can be done with the row (see "the row menu").
+	if (index < result_count && result_items[index].kind != MSRV_ITEM_ARTIST) {
+		lv_obj_t *menu_btn = lv_btn_create(row);
+		lv_obj_set_size(menu_btn, 44, 44);
+		lv_obj_set_style_bg_opa(menu_btn, LV_OPA_TRANSP, 0);
+		lv_obj_set_style_border_width(menu_btn, 0, 0);
+		lv_obj_set_style_shadow_width(menu_btn, 0, 0);
+		lv_obj_set_style_pad_all(menu_btn, 0, 0);
+		lv_obj_add_event_cb(menu_btn, row_menu_cb, LV_EVENT_CLICKED, (void *)(intptr_t)index);
+
+		lv_obj_t *dots = lv_image_create(menu_btn);
+		lv_image_set_src(dots, &icon_ellipsis_vertical);
+		lv_obj_add_style(dots, &theme_style_icon, 0);
+		lv_obj_set_style_image_recolor_opa(dots, LV_OPA_COVER, 0);
+		lv_obj_center(dots);
+	}
 
 	return row;
 }
@@ -546,6 +708,21 @@ static void job_done_cb(void *user) {
 
 	if (result_kind == JOB_PLAY) {
 		return; // the worker already opened the player when the music started
+	}
+	if (result_kind == JOB_PL_LOAD) {
+		fill_picker();
+		return;
+	}
+	if (result_kind != JOB_LIST) {
+		page_loading = false; // an edit may have taken the place of a page being loaded
+		if (result_note[0]) {
+			toast_success(result_note);
+		}
+		if (result_reload && lv_screen_active() == list_screen &&
+			(result_kind != JOB_PL_CREATE || list_kind == MSRV_L_PLAYLISTS)) {
+			reload_list();
+		}
+		return;
 	}
 
 	fill_list(result_from);
@@ -786,51 +963,61 @@ static bool prepare_track(const msrv_ops_t *ops, const msrv_item_t *track, char 
 	return true;
 }
 
-// Worker: starts the tapped track and queues the whole list behind it.
+// Worker: starts the tapped track and queues the whole list behind it. A
+// track downloaded to the card plays from there; the rest stream through the
+// cache.
 static void do_play(const msrv_ops_t *ops, int index) {
 	if (!ops || index < 0 || index >= result_count || result_items[index].kind != MSRV_ITEM_TRACK) {
 		return;
 	}
 	const msrv_item_t *track = &result_items[index];
 
-	streamturn_abandon_all();
-
-	char url[URL_MAX];
-	char ext[16];
-	if (!ops->stream_url(track, url, sizeof(url), ext, sizeof(ext))) {
-		set_error(ops, "download_failed");
-		return;
-	}
-
-	char path[512];
-	if (!msrvcache_start(ops->tag, track->id, url, ext, track->duration, expected_bytes(ops, track, ext), path, sizeof(path))) {
-		const char *why = msrvcache_last_error();
-		snprintf(result_error, sizeof(result_error), "%s", why && why[0] ? why : tr("download_failed"));
-		return;
-	}
-
-	msrvcache_note_played(path);
-	// Tags before playback starts: that is when device_state reads them.
-	msrvcache_write_sidecars(ops->tag, track->id, ext, track->title, track->artist, track->album, track->album_id,
-							 track->number, NULL);
-
 	// The whole list, each under the name it has or will have.
 	static char paths[MAX_HELD][512];
 	static const char *path_ptr[MAX_HELD];
+	static const char *ids[MAX_HELD];
+	static int from_row[MAX_HELD];
+	int n = 0, tapped = -1;
+	for (int i = 0; i < result_count && n < MAX_HELD; i++) {
+		if (result_items[i].kind == MSRV_ITEM_TRACK) {
+			tapped = i == index ? n : tapped;
+			from_row[n] = i;
+			ids[n++] = result_items[i].id;
+		}
+	}
+	msrvdl_find_local(ops->tag, ids, n, paths);
+
+	streamturn_abandon_all();
+
+	char ext[16];
+	bool streamed = !paths[tapped][0];
+	if (streamed) {
+		char url[URL_MAX];
+		if (!ops->stream_url(track, url, sizeof(url), ext, sizeof(ext))) {
+			set_error(ops, "download_failed");
+			return;
+		}
+		char path[512];
+		if (!msrvcache_start(ops->tag, track->id, url, ext, track->duration, expected_bytes(ops, track, ext), path,
+							 sizeof(path))) {
+			const char *why = msrvcache_last_error();
+			snprintf(result_error, sizeof(result_error), "%s", why && why[0] ? why : tr("download_failed"));
+			return;
+		}
+		snprintf(paths[tapped], sizeof(paths[0]), "%s", path);
+		msrvcache_note_played(path);
+		// Tags before playback starts: that is when device_state reads them.
+		msrvcache_write_sidecars(ops->tag, track->id, ext, track->title, track->artist, track->album, track->album_id,
+								 track->number, NULL);
+	}
 
 	queued_count = 0;
 	snprintf(queued_tag, sizeof(queued_tag), "%s", ops->tag);
 	int start = 0;
-	for (int i = 0; i < result_count && queued_count < MAX_HELD; i++) {
-		const msrv_item_t *t = &result_items[i];
-		if (t->kind != MSRV_ITEM_TRACK) {
-			continue;
-		}
-		char *p = paths[queued_count];
-		if (i == index) {
-			start = queued_count;
-			snprintf(p, sizeof(paths[0]), "%s", path);
-		} else if (!msrvcache_find(ops->tag, t->id, p, sizeof(paths[0]))) {
+	for (int q = 0; q < n; q++) {
+		const msrv_item_t *t = &result_items[from_row[q]];
+		char *p = paths[q];
+		if (!p[0] && !msrvcache_find(ops->tag, t->id, p, sizeof(paths[0]))) {
 			char expected[16];
 			ops->expected_ext(t, expected, sizeof(expected));
 			msrvcache_path(ops->tag, t->id, expected, p, sizeof(paths[0]));
@@ -838,7 +1025,13 @@ static void do_play(const msrv_ops_t *ops, int index) {
 		if (!p[0]) {
 			continue; // an id the cache refuses: it cannot be queued
 		}
-		path_ptr[queued_count] = p;
+		if (q == tapped) {
+			start = queued_count;
+		}
+		if (queued_count != q) {
+			memcpy(paths[queued_count], p, sizeof(paths[0]));
+		}
+		path_ptr[queued_count] = paths[queued_count];
 		queued_tracks[queued_count] = *t;
 		queued_count++;
 	}
@@ -847,9 +1040,10 @@ static void do_play(const msrv_ops_t *ops, int index) {
 		return;
 	}
 
-	// Tags for the rest now, so the Queue page shows titles, not ids.
+	// Tags for the rest of the cache now, so the Queue page shows titles, not
+	// ids. A download carries its own.
 	for (int i = 0; i < queued_count; i++) {
-		if (i == start) {
+		if ((i == start && streamed) || !msrvcache_owns(paths[i])) {
 			continue;
 		}
 		const msrv_item_t *t = &queued_tracks[i];
@@ -859,9 +1053,11 @@ static void do_play(const msrv_ops_t *ops, int index) {
 
 	device_state_play_list(path_ptr, queued_count, start);
 
-	char cover[URL_MAX];
-	msrvcache_write_sidecars(ops->tag, track->id, ext, track->title, track->artist, track->album, track->album_id,
-							 track->number, sidecar_cover(ops, track, cover, sizeof(cover)));
+	if (streamed) {
+		char cover[URL_MAX];
+		msrvcache_write_sidecars(ops->tag, track->id, ext, track->title, track->artist, track->album, track->album_id,
+								 track->number, sidecar_cover(ops, track, cover, sizeof(cover)));
+	}
 
 	gui_post(play_started_async, NULL);
 	prefetch_start();
@@ -1021,6 +1217,103 @@ static void *prefetch_main(void *arg) {
 // the worker thread
 // ---------------------------------------------------------------------------
 
+// ---------------------------------------------------------------------------
+// the edits (worker)
+// ---------------------------------------------------------------------------
+
+#define PICKER_MAX 100
+
+typedef struct {
+	char id[MSRV_ID_MAX];
+	char title[160];
+} picker_entry_t;
+
+static picker_entry_t picker[PICKER_MAX];
+static int picker_count;
+
+static void run_edit(const job_t *job) {
+	const msrv_ops_t *ops = job->ops;
+	const msrv_item_t *it = &job->item;
+	char id[MSRV_ID_MAX];
+	switch (job->kind) {
+	case JOB_PL_LOAD: {
+		// The user's own playlists: smart ones cannot take a track.
+		msrv_item_t *page = malloc(sizeof(*page) * PAGE_LIMIT); // 40 kB, only while it loads
+		picker_count = 0;
+		bool more = page != NULL;
+		for (int off = 0; more && picker_count < PICKER_MAX;) {
+			int n = 0;
+			if (!ops->list(MSRV_L_PLAYLISTS, NULL, off, PAGE_LIMIT, page, &n, &more)) {
+				set_error(ops, "msrv_server_error");
+				break;
+			}
+			for (int i = 0; i < n && picker_count < PICKER_MAX; i++) {
+				if (!page[i].smart) {
+					snprintf(picker[picker_count].id, sizeof(picker[0].id), "%s", page[i].id);
+					snprintf(picker[picker_count].title, sizeof(picker[0].title), "%s", page[i].title);
+					picker_count++;
+				}
+			}
+			off += n;
+			if (n == 0) {
+				break;
+			}
+		}
+		free(page);
+		return;
+	}
+	case JOB_PL_ADD:
+		if (!ops->pl_add(job->arg, it->id)) {
+			set_error(ops, "msrv_change_refused");
+			return;
+		}
+		snprintf(result_note, sizeof(result_note), tr("msrv_added_to_playlist"), job->text);
+		return;
+	case JOB_PL_CREATE:
+		if (!ops->pl_create(job->text, it->id, id, sizeof(id))) {
+			set_error(ops, "msrv_change_refused");
+			return;
+		}
+		snprintf(result_note, sizeof(result_note), tr("msrv_added_to_playlist"), job->text);
+		result_reload = true; // job_done_cb reads the list again only if it is the playlists
+		return;
+	case JOB_PL_REMOVE:
+		if (!ops->pl_remove(job->arg, it->id)) {
+			set_error(ops, "msrv_change_refused");
+			return;
+		}
+		result_reload = true;
+		return;
+	case JOB_PL_RENAME:
+		if (!ops->pl_rename(it->id, job->text)) {
+			set_error(ops, "msrv_change_refused");
+			return;
+		}
+		result_reload = true;
+		return;
+	case JOB_PL_DELETE:
+		if (!ops->pl_delete(it->id)) {
+			set_error(ops, "msrv_change_refused");
+			return;
+		}
+		result_reload = true;
+		return;
+	case JOB_DOWNLOAD:
+		if (!ops->downloads_allowed()) {
+			set_error(ops, "msrv_downloads_not_allowed");
+			return;
+		}
+		if (!msrvdl_enqueue(ops->tag, it)) {
+			snprintf(result_error, sizeof(result_error), "%s", tr("msrv_download_not_queued"));
+			return;
+		}
+		snprintf(result_note, sizeof(result_note), "%s", tr("msrv_download_queued"));
+		return;
+	default:
+		return;
+	}
+}
+
 static void *worker_main(void *arg) {
 	(void)arg;
 
@@ -1034,10 +1327,17 @@ static void *worker_main(void *arg) {
 		pthread_mutex_unlock(&job_lock);
 
 		result_error[0] = '\0';
+		result_note[0] = '\0';
+		result_reload = false;
 		result_kind = job.kind;
 
 		if (job.kind == JOB_PLAY) {
 			do_play(job.ops, job.index);
+			gui_post(job_done_cb, NULL);
+			continue;
+		}
+		if (job.kind != JOB_LIST && job.ops) {
+			run_edit(&job);
 			gui_post(job_done_cb, NULL);
 			continue;
 		}
@@ -1076,6 +1376,7 @@ static void *worker_main(void *arg) {
 		result_from = off;
 		result_count = off + n;
 		result_more = more;
+		msrvsync_note_items(job.ops->tag, result_items + off, n);
 
 		gui_post(job_done_cb, NULL);
 	}
@@ -1104,6 +1405,21 @@ static job_t current_list_job;
 static bool have_current_list;
 
 static bool list_back_has_step(void) { return list_history_len > 0; }
+
+static const char *current_list_arg(void) { return have_current_list ? current_list_job.arg : ""; }
+
+// A playlist's track list carries the playlist in its job (row_clicked_cb).
+static bool current_list_smart(void) { return have_current_list && current_list_job.item.smart; }
+
+// The list on screen, read again from the top after an edit changed it.
+static void reload_list(void) {
+	if (!have_current_list) {
+		return;
+	}
+	job_t job = current_list_job;
+	job.offset = 0;
+	run(&job);
+}
 
 static bool list_back_guard(void) {
 	if (list_history_len == 0) {
@@ -1136,6 +1452,8 @@ static void run(const job_t *job) {
 		page_more = false;
 		page_loading = false;
 		busy_show();
+	} else if (job->kind != JOB_PLAY) {
+		busy_show(); // an edit: one at a time
 	}
 	start_worker();
 	submit(job);
@@ -1203,10 +1521,231 @@ static void row_clicked_cb(lv_event_t *e) {
 	case MSRV_ITEM_ARTIST:
 		run_list(list_ops, MSRV_L_ARTIST_ALBUMS, it->id, it->title);
 		return;
-	case MSRV_ITEM_PLAYLIST:
-		run_list(list_ops, MSRV_L_PLAYLIST_TRACKS, it->id, it->title);
+	case MSRV_ITEM_PLAYLIST: {
+		job_t job = {0};
+		job.kind = JOB_LIST;
+		job.ops = list_ops;
+		job.list = MSRV_L_PLAYLIST_TRACKS;
+		job.item = *it; // whether it is smart: the row menu needs to know
+		snprintf(job.arg, sizeof(job.arg), "%s", it->id);
+		snprintf(job.title, sizeof(job.title), "%s", it->title);
+		run(&job);
 		return;
 	}
+	}
+}
+
+// ---------------------------------------------------------------------------
+// the playlist picker: "New playlist" and the user's own playlists
+// ---------------------------------------------------------------------------
+
+static lv_obj_t *picker_screen;
+static lv_obj_t *picker_list;
+
+static void open_picker(void) { menu_job(JOB_PL_LOAD, NULL, NULL); }
+
+static void new_playlist_accepted(const char *text) {
+	if (text && text[0]) {
+		menu_job(JOB_PL_CREATE, NULL, text);
+	}
+}
+
+static void picker_new_cb(lv_event_t *e) {
+	(void)e;
+	if (switcher_back_drag_active()) {
+		return;
+	}
+	msrvui_entry_open("playlist_new_playlist", "playlist_name", "", list_screen, new_playlist_accepted);
+}
+
+static void picker_pick_cb(lv_event_t *e) {
+	if (switcher_back_drag_active()) {
+		return;
+	}
+	int i = (int)(intptr_t)lv_event_get_user_data(e);
+	if (i < 0 || i >= picker_count) {
+		return;
+	}
+	switch_screen(list_screen);
+	menu_job(JOB_PL_ADD, picker[i].id, picker[i].title);
+}
+
+static void fill_picker(void) {
+	lv_obj_clean(picker_list);
+	settingsrow_add(picker_list, "playlist_new_playlist", NULL, picker_new_cb, NULL);
+	for (int i = 0; i < picker_count; i++) {
+		lv_obj_t *row = settingsrow_add(picker_list, "playlists", NULL, picker_pick_cb, (void *)(intptr_t)i);
+		lv_label_set_text(settingsrow_name_label(row), picker[i].title);
+	}
+	switch_screen(picker_screen);
+}
+
+static void build_picker_page(gui_config_t *cfg) {
+	picker_screen = lv_obj_create(NULL);
+	picker_list = settingsrow_page(picker_screen, cfg, "add_to_playlist");
+	switcher_attach_back_gesture(picker_screen);
+}
+
+// ---------------------------------------------------------------------------
+// the downloads: what is queued, the running one with its progress; a tap
+// offers to stop one
+// ---------------------------------------------------------------------------
+
+static lv_obj_t *dl_screen;
+static lv_obj_t *dl_list;
+static lv_obj_t *dl_empty;
+static lv_timer_t *dl_timer;
+static msrvdl_entry_t dl_shown[MSRVDL_QUEUE_MAX];
+static lv_obj_t *dl_detail[MSRVDL_QUEUE_MAX];
+static int dl_shown_count = -1;
+
+static void dl_detail_text(const msrvdl_entry_t *e, char *out, size_t size) {
+	const msrv_ops_t *ops = ops_for_tag(e->tag);
+	const char *source = ops ? tr(ops->name_key) : e->tag;
+	char state[96];
+	if (!e->running) {
+		snprintf(state, sizeof(state), "%s", tr("podcast_download_waiting"));
+	} else if (e->tracks > 0) {
+		snprintf(state, sizeof(state), tr("msrv_download_track_of"), e->track, e->tracks, e->percent);
+	} else {
+		snprintf(state, sizeof(state), tr("msrv_download_track"), e->track, e->percent);
+	}
+	snprintf(out, size, "%s \xC2\xB7 %s", source, state);
+}
+
+static void dl_stop(void *user) { msrvdl_cancel((unsigned)(uintptr_t)user); }
+
+static void dl_row_cb(lv_event_t *e) {
+	if (switcher_back_drag_active() || player_sheet_drag_active()) {
+		return;
+	}
+	int i = (int)(intptr_t)lv_event_get_user_data(e);
+	if (i < 0 || i >= dl_shown_count) {
+		return;
+	}
+	char message[300];
+	snprintf(message, sizeof(message), tr("msrv_cancel_download_confirm"), dl_shown[i].title);
+	confirm_show("abs_cancel_download", message, "msrv_stop", dl_stop, (void *)(uintptr_t)dl_shown[i].seq);
+}
+
+static lv_obj_t *dl_row(int i) {
+	lv_obj_t *row = lv_btn_create(dl_list);
+	lv_obj_set_size(row, lv_pct(100), 88);
+	lv_obj_add_style(row, &theme_style_card, 0);
+	lv_obj_add_style(row, &theme_style_card_pressed, LV_STATE_PRESSED);
+	lv_obj_set_style_radius(row, 12, 0);
+	lv_obj_set_style_border_width(row, 0, 0);
+	lv_obj_set_style_shadow_width(row, 0, 0);
+	lv_obj_set_style_pad_hor(row, 16, 0);
+	lv_obj_set_style_pad_row(row, 6, 0);
+	lv_obj_set_scrollable(row, false);
+	lv_obj_set_flex_flow(row, LV_FLEX_FLOW_COLUMN);
+	lv_obj_set_flex_align(row, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+	lv_obj_set_event_bubble(row, true);
+	lv_obj_add_event_cb(row, dl_row_cb, LV_EVENT_CLICKED, (void *)(intptr_t)i);
+
+	lv_obj_t *label = lv_label_create(row);
+	lv_label_set_text(label, dl_shown[i].title);
+	lv_label_set_long_mode(label, LV_LABEL_LONG_DOT);
+	lv_obj_set_width(label, lv_pct(100));
+	lv_obj_add_style(label, &theme_style_text, 0);
+	lv_obj_set_style_text_font(label, &font_ui_22, 0);
+
+	lv_obj_t *sub = lv_label_create(row);
+	lv_label_set_long_mode(sub, LV_LABEL_LONG_DOT);
+	lv_obj_set_width(sub, lv_pct(100));
+	lv_obj_add_style(sub, &theme_style_text_dim, 0);
+	lv_obj_set_style_text_font(sub, &font_ui_18, 0);
+	return sub;
+}
+
+// Once a second while the page is up: rows are rebuilt only when the queue
+// itself changed, otherwise just the progress lines.
+static void dl_refresh(void) {
+	static msrvdl_entry_t now[MSRVDL_QUEUE_MAX];
+	int n = msrvdl_list(now, MSRVDL_QUEUE_MAX);
+	bool same = n == dl_shown_count;
+	for (int i = 0; same && i < n; i++) {
+		same = now[i].seq == dl_shown[i].seq;
+	}
+	memcpy(dl_shown, now, sizeof(now[0]) * (size_t)n);
+	if (!same) {
+		dl_shown_count = n;
+		lv_obj_clean(dl_list);
+		for (int i = 0; i < n; i++) {
+			dl_detail[i] = dl_row(i);
+		}
+		lv_obj_set_hidden(dl_empty, n > 0);
+	}
+	for (int i = 0; i < n; i++) {
+		char text[200];
+		dl_detail_text(&dl_shown[i], text, sizeof(text));
+		lv_label_set_text(dl_detail[i], text);
+	}
+}
+
+static void dl_timer_cb(lv_timer_t *t) {
+	(void)t;
+	if (lv_screen_active() != dl_screen) {
+		lv_timer_pause(dl_timer);
+		return;
+	}
+	dl_refresh();
+}
+
+static void dl_loaded_cb(lv_event_t *e) {
+	(void)e;
+	dl_shown_count = -1;
+	dl_refresh();
+	lv_timer_resume(dl_timer);
+}
+
+static void open_downloads_cb(lv_event_t *e) {
+	(void)e;
+	if (switcher_back_drag_active()) {
+		return;
+	}
+	switch_screen(dl_screen);
+}
+
+// From the download thread: the library picks up what arrived (as after the
+// Wi-Fi transfer), and the user hears how it went.
+static void dl_finished_async(void *user) {
+	char *message = user;
+	library_card_returned(storage_sd_root());
+	if (message && message[0] == '!') {
+		gui_notify_popup(message + 1);
+	} else if (message) {
+		toast_success(message);
+	}
+	free(message);
+}
+
+static void dl_finished(const char *title, const char *error) {
+	char text[300];
+	if (error) {
+		snprintf(text, sizeof(text), "!%s", tr(error));
+	} else {
+		snprintf(text, sizeof(text), tr("msrv_downloaded"), title);
+	}
+	gui_post(dl_finished_async, strdup(text));
+}
+
+static void build_downloads_page(gui_config_t *cfg) {
+	dl_screen = lv_obj_create(NULL);
+	dl_list = settingsrow_page(dl_screen, cfg, "podcast_downloads");
+	dl_empty = lv_label_create(dl_screen);
+	lv_label_set_text(dl_empty, tr("msrv_downloads_empty"));
+	lv_obj_set_style_text_align(dl_empty, LV_TEXT_ALIGN_CENTER, 0);
+	lv_obj_add_style(dl_empty, &theme_style_text_dim, 0);
+	lv_obj_set_style_text_font(dl_empty, &font_ui_24, 0);
+	lv_obj_align(dl_empty, LV_ALIGN_TOP_MID, 0, settingsrow_content_top(cfg) + 100);
+	lv_obj_add_event_cb(dl_screen, dl_loaded_cb, LV_EVENT_SCREEN_LOADED, NULL);
+	dl_timer = lv_timer_create(dl_timer_cb, 1000, NULL);
+	lv_timer_pause(dl_timer);
+	switcher_attach_back_gesture(dl_screen);
+	player_sheet_attach_drag(dl_screen, true);
+	msrvdl_set_finished_cb(dl_finished);
 }
 
 // ---------------------------------------------------------------------------
@@ -1457,6 +1996,7 @@ static void rebuild_home(void) {
 	for (size_t i = 0; i < sizeof(HOME_ROWS) / sizeof(HOME_ROWS[0]); i++) {
 		settingsrow_add(home_container, HOME_ROWS[i].key, NULL, home_row_cb, (void *)&HOME_ROWS[i]);
 	}
+	settingsrow_add(home_container, "podcast_downloads", NULL, open_downloads_cb, NULL);
 }
 
 static void home_loaded_cb(lv_event_t *e) {
@@ -1528,6 +2068,8 @@ void msrvpage_init(gui_config_t *cfg) {
 
 	build_list_page(cfg);
 	build_search_page(cfg);
+	build_picker_page(cfg);
+	build_downloads_page(cfg);
 	build_busy_layer();
 	msrvcache_set_slow_start_cb(on_slow_start);
 	device_state_add_prepare_cb(msrv_prepare_track);

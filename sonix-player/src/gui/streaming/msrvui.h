@@ -26,9 +26,12 @@ void msrvui_entry_open(const char *title_key, const char *note_key, const char *
 // wipes its copy of the password). An empty user name is refused here.
 void msrvui_login_open(const char *title_key, void (*accept)(const char *user, const char *password));
 
-// The quality card (Original, MP3 320/256/192/128) for a settings page.
+// A quality card (Original, MP3 320/256/192/128) for a settings page, under
+// the heading `title_key` with `note_key` below: streaming and downloads each
+// have one.
 typedef struct msrvui_quality msrvui_quality_t;
-msrvui_quality_t *msrvui_quality_card(lv_obj_t *container, int (*get)(void), void (*set)(int kbps));
+msrvui_quality_t *msrvui_quality_card(lv_obj_t *container, const char *title_key, const char *note_key,
+									  int (*get)(void), void (*set)(int kbps));
 void msrvui_quality_refresh(msrvui_quality_t *q);
 
 // A code to enter elsewhere (Jellyfin Quick Connect, plex.tv/link), polled

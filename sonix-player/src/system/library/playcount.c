@@ -12,6 +12,7 @@
 #include "src/system/listenbrainz/listenbrainz.h"
 #include "src/system/playback/audiobook.h"
 #include "src/system/playback/device_state.h"
+#include "src/system/streaming/msrvsync.h"
 #include "src/system/streaming/podcastcache.h"
 #include "src/system/streaming/radio.h"
 
@@ -155,6 +156,10 @@ static void tick_cb(lv_timer_t *timer) {
 			library_note_play(play.file);
 		}
 	}
+
+	// The media servers are told what plays of theirs (msrvsync.c): every
+	// second, whatever the scrobblers' settings.
+	msrvsync_tick(file, audio_get_status(), position, duration);
 
 	bool lastfm = lastfm_active();
 	bool listenbrainz = listenbrainz_active();

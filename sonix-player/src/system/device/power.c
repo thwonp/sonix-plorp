@@ -26,6 +26,8 @@
 #include "src/system/remote/sonixlink.h"
 #include "src/system/streaming/qobuzcache.h"
 #include "src/system/streaming/msrvcache.h"
+#include "src/system/streaming/msrvdl.h"
+#include "src/system/streaming/msrvsync.h"
 #include "src/system/streaming/podcastcache.h"
 #include "src/system/streaming/abs.h"
 #include "src/system/streaming/podcastdl.h"
@@ -643,7 +645,8 @@ static bool wifi_in_use(void) {
 		   dlna_get_enabled() || sonixlink_get_enabled() ||
 		   wifitransfer_get_enabled() || qobuzcache_downloading_id() > 0 ||
 		   qobuzcache_network_wanted() || tidalcache_downloading_id() > 0 || tidalcache_network_wanted() ||
-		   msrvcache_downloading(NULL, 0, NULL, 0) || msrvcache_network_wanted() ||
+		   msrvcache_downloading(NULL, 0, NULL, 0) || msrvcache_network_wanted() || msrvdl_busy() ||
+		   msrvsync_network_wanted() ||
 		   podcastcache_downloading_id() > 0 || podcastcache_network_wanted() || podcastdl_busy() ||
 		   abs_download_busy() || abs_network_wanted() || lastfm_network_wanted() || listenbrainz_network_wanted() || ota_busy();
 }
@@ -702,7 +705,7 @@ static bool player_is_busy(bool playing, uint32_t input_idle) {
 		   audiobookdb_scan_running() || wifitransfer_running() || dlna_running() || airplay_running() ||
 		   sonixlink_is_connected() || // a phone driving the player, not a switch left on
 		   qobuzcache_downloading_id() > 0 || tidalcache_downloading_id() > 0 || podcastcache_downloading_id() > 0 ||
-		   msrvcache_downloading(NULL, 0, NULL, 0) || abs_download_busy() || ota_busy(); // a firmware update being fetched
+		   msrvcache_downloading(NULL, 0, NULL, 0) || msrvdl_busy() || abs_download_busy() || ota_busy(); // a firmware update being fetched
 }
 
 static void park_bluetooth_now(void) {

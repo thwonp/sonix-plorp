@@ -250,7 +250,8 @@ static void quality_pick_cb(lv_event_t *e) {
 	msrvui_quality_refresh(q);
 }
 
-msrvui_quality_t *msrvui_quality_card(lv_obj_t *container, int (*get)(void), void (*set)(int kbps)) {
+msrvui_quality_t *msrvui_quality_card(lv_obj_t *container, const char *title_key, const char *note_key,
+									  int (*get)(void), void (*set)(int kbps)) {
 	msrvui_quality_t *q = calloc(1, sizeof(*q)); // one per settings page, for good
 	if (!q) {
 		return NULL;
@@ -272,7 +273,7 @@ msrvui_quality_t *msrvui_quality_card(lv_obj_t *container, int (*get)(void), voi
 	lv_obj_set_flex_flow(card, LV_FLEX_FLOW_COLUMN);
 
 	lv_obj_t *name = lv_label_create(card);
-	lv_label_set_text(name, tr("audio_quality"));
+	lv_label_set_text(name, tr(title_key));
 	lv_obj_add_style(name, &theme_style_text, 0);
 	lv_obj_set_style_text_font(name, &font_ui_24, 0);
 
@@ -306,7 +307,7 @@ msrvui_quality_t *msrvui_quality_card(lv_obj_t *container, int (*get)(void), voi
 	lv_label_set_long_mode(note, LV_LABEL_LONG_WRAP);
 	lv_obj_add_style(note, &theme_style_text_dim, 0);
 	lv_obj_set_style_text_font(note, &font_ui_18, 0);
-	lv_label_set_text(note, tr("msrv_quality_note"));
+	lv_label_set_text(note, tr(note_key));
 
 	msrvui_quality_refresh(q);
 	return q;

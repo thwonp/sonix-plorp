@@ -41,6 +41,8 @@ typedef struct {
 	int number;				// tracks: the track number; playlists: how many tracks
 	int year;				// albums
 	int duration;			// tracks: seconds
+	bool favourite;			// tracks and albums: a favourite of the user's (Plex: loved)
+	bool smart;				// playlists: built by the server from rules, so not editable
 } msrv_item_t;
 
 typedef enum {
@@ -91,6 +93,42 @@ typedef struct {
 
 	// Why the last call failed, as a language key, or NULL.
 	const char *(*last_error)(void);
+
+	// --- what plays (msrvsync.c, its worker thread only) ---------------------
+
+	// The player's state for a track: "playing", "paused" or "stopped", at
+	// `at_ms` of `len_ms`. The backend turns it into its own reports (Plex: a
+	// timeline; Jellyfin: Playing, then Progress, then Stopped). False when
+	// the server did not take it.
+	bool (*timeline)(const char *id, const char *state, long at_ms, long len_ms);
+	// How often a "playing" report is repeated while nothing changes, in ms.
+	int timeline_ms;
+	// A play made with no server to tell, sent when there is one. True when
+	// the server took it (or it is not one the server can take: dropped).
+	bool (*scrobble)(const char *id);
+
+	// --- the user's own data (worker threads) --------------------------------
+
+	// Marks a track or an album a favourite, or not.
+	bool (*set_favourite)(const char *id, bool album, bool on);
+	// Asks whether a track is a favourite. False when the server did not say.
+	bool (*get_favourite)(const char *id, bool *on);
+
+	// Playlists. Smart ones are never offered for editing.
+	bool (*pl_create)(const char *name, const char *track_id, char *id_out, size_t id_size);
+	bool (*pl_add)(const char *playlist_id, const char *track_id);
+	bool (*pl_remove)(const char *playlist_id, const char *track_id);
+	bool (*pl_rename)(const char *playlist_id, const char *name);
+	bool (*pl_delete)(const char *playlist_id);
+
+	// --- downloads to the card (msrvdl.c) ------------------------------------
+
+	// The folder under Music/ downloads go to ("Jellyfin", "Plex").
+	const char *folder;
+	// Whether the server lets this account download. Worker thread.
+	bool (*downloads_allowed)(void);
+	// Like stream_url, at the download quality.
+	bool (*download_url)(const msrv_item_t *track, char *url, size_t url_size, char *ext, size_t ext_size);
 } msrv_ops_t;
 
 #endif
