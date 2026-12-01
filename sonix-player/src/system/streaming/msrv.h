@@ -37,6 +37,7 @@ typedef struct {
 	char album_id[MSRV_ID_MAX]; // tracks
 	char cover[96];			// the backend's own image reference; see cover_url
 	char ext[8];			// tracks: the original file's container ("flac", "mp3", ...)
+	char media[128];		// tracks: the backend's own reference to the audio (Plex: the Part key)
 	int number;				// tracks: the track number; playlists: how many tracks
 	int year;				// albums
 	int duration;			// tracks: seconds

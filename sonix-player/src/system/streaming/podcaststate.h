@@ -85,6 +85,10 @@ typedef void (*podcaststate_cb_t)(const podcaststate_t *state, void *user);
 int podcaststate_in_folder(const char *folder, podcaststate_cb_t cb, void *user);
 int podcaststate_for_feed(long long feed_id, podcaststate_cb_t cb, void *user);
 
+// The rows of the episodes of the catalogue in `ids`, in one query: the lists
+// that mix podcasts (podcastlists.h). Ids of 0 are skipped.
+int podcaststate_for_episodes(const long long *ids, int count, podcaststate_cb_t cb, void *user);
+
 // The episodes left halfway, most recent first: what "Continue listening"
 // offers. Returns how many were put in `out`.
 int podcaststate_in_progress(podcaststate_t *out, int max);

@@ -112,6 +112,11 @@ typedef struct {
 	// never NULL, so the caller always frees the same way.
 	bool allow_empty_body;
 
+	// Send HTTP/1.1 instead of 1.0 (still with Connection: close). plex.tv
+	// answers a 1.0 request with 426 Upgrade Required. A 1.1 answer may be
+	// chunked, which the reader handles.
+	bool http11;
+
 } http_req_t;
 
 // Like http_get_ex(), but with the method and body chosen by the caller.

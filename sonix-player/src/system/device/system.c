@@ -40,6 +40,7 @@
 #include "src/system/streaming/msrvcache.h"
 #include "src/system/streaming/podcastcache.h"
 #include "src/system/streaming/podcastsubs.h"
+#include "src/system/streaming/podcastlists.h"
 #include "src/system/streaming/podcaststate.h"
 #include "src/system/streaming/radio.h"
 #include "src/system/streaming/tidalcache.h"
@@ -823,6 +824,7 @@ static void card_databases_detach(void) {
 	device_state_note_storage_gone();
 	audio_stop();
 	podcaststate_set_root(NULL);
+	podcastlists_set_root(NULL);
 
 	logging_suspend_for_usb(); // closes the on-card log file
 	btlog_card_release();
@@ -869,6 +871,7 @@ static void card_databases_attach(const char *root) {
 	podcastcache_set_root(root);
 	podcastsubs_set_root(root);
 	podcaststate_set_root(root);
+	podcastlists_set_root(root);
 	dlna_set_root(root);
 	gbdb_set_root(root);
 
@@ -889,6 +892,7 @@ void storage_card_files_recheck(void) {
 	audiobookdb_reopen_if_replaced();
 	radio_store_reopen_if_replaced();
 	podcastsubs_reload_if_replaced();
+	podcastlists_reload_if_replaced();
 	cover_cache_reopen_if_replaced();
 }
 

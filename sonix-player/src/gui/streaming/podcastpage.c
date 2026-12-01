@@ -34,6 +34,7 @@
 #include "src/system/streaming/podcast.h"
 #include "src/system/streaming/podcastcache.h"
 #include "src/system/streaming/podcastdl.h"
+#include "src/system/streaming/podcastlists.h"
 #include "src/system/streaming/podcaststate.h"
 #include "src/system/streaming/podcastsubs.h"
 #include "src/system/streaming/streamturn.h"
@@ -84,11 +85,6 @@
 // the whole request with the higher limit.
 #define PODCAST_EPISODES_STEP PODCASTPAGE_FEED_STEP
 
-// The longest queue a tapped episode builds: it and the ones after it in the
-// list. Each queued episode that is not on the card yet gets its sidecar
-// written at the tap.
-#define PODCAST_QUEUE_MAX (4 * PODCAST_LIMIT)
-
 lv_obj_t *podcast_screen;
 lv_obj_t *podcast_list_screen; // the same object: see podcastpage.h
 #define list_screen podcast_screen
@@ -136,6 +132,11 @@ typedef struct {
 } listen_row_t;
 
 static lv_obj_t *top_block;
+// At the very top of the followed podcasts: New, Up Next and Favourites, a
+// row each with how many episodes it holds, opening the list
+// (podcastcard_open_list()).
+static lv_obj_t *lists_block;
+static lv_obj_t *lists_count[PODCASTLIST_COUNT];
 static lv_obj_t *now_header;
 static lv_obj_t *continue_header;
 static listen_row_t listen[LISTEN_ROWS];
@@ -160,23 +161,25 @@ typedef enum {
 	JOB_TRENDING, // the current chart
 	JOB_FEED,	  // one podcast's episodes, for its page (podcastcard.c)
 	JOB_FOLLOWED, // the followed podcasts, which live on the card
-	JOB_PLAY,	  // download an episode and start it
+	JOB_UPNEXT,	  // start an episode of Up Next, with the ones after it queued
 	JOB_CARD,	  // the podcasts in the card's Podcast folder: drawn on the spot, never queued
-	JOB_RESUME,	  // an episode of the catalogue left halfway: its podcast's list, then play it
 } job_kind_t;
 
 typedef struct {
 	job_kind_t kind;
 	char text[160];	 // the query, or the title the list will carry
 	long long id;	 // the podcast's or the episode's id (64 bit: see podcast.h)
-	int index;		 // for JOB_PLAY: which row was tapped; for JOB_FEED: the request's number
-	long long feed;	 // for JOB_RESUME: the episode's podcast; for JOB_FEED: whether to ask its record too
+	int index;		 // for JOB_UPNEXT: which entry; for JOB_FEED: the request's number
+	long long feed;	 // for JOB_FEED: whether to ask its record too
 	int want;		 // how many entries in all; 0 means one page
 	// Whether this is the SAME list continuing rather than a new one. Set only
 	// by the paging at the bottom of the list, never inferred from `want`: a
 	// list can open asking for more than one page, and a continuation keeps the
 	// rows already drawn and appends after them.
 	bool more;
+	// For JOB_UPNEXT: an episode that ended handing over to the next. The
+	// player is not brought up and nothing covers the page.
+	bool stay;
 } job_t;
 
 static pthread_mutex_t job_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -212,6 +215,8 @@ static gui_config_t *g_cfg;
 
 // The podcaststate_revision() the page was last drawn with.
 static unsigned states_seen;
+// And the podcastlists_revision() of New, Up Next and Favourites.
+static unsigned lists_seen;
 
 static void *worker_main(void *arg);
 static void refresh_page_state(void);
@@ -325,7 +330,7 @@ static lv_obj_t *list_empty;
 
 // What is drawn right now, which is not the same as result_kind: result_* says
 // what the worker is working on, and while an episode downloads that job is
-// JOB_PLAY -- but the screen still holds the list with its tappable rows.
+// JOB_UPNEXT -- but the screen still holds the list with its tappable rows.
 // Whatever answers a tap has to look at what is visible, not at what is being
 // done. (qobuzpage.c does the same, under the same name.)
 static job_kind_t list_kind;
@@ -1218,11 +1223,11 @@ static bool inflight_is_back; // a back step consumes a rung instead of adding o
 static bool inflight_is_root; // a pill: the stack restarts from there
 
 static bool job_is_list(job_kind_t kind) {
-	return kind != JOB_PLAY && kind != JOB_RESUME && kind != JOB_FEED && kind != JOB_NONE;
+	return kind != JOB_UPNEXT && kind != JOB_FEED && kind != JOB_NONE;
 }
 
 // The jobs that start playback rather than draw a list.
-static bool job_plays(job_kind_t kind) { return kind == JOB_PLAY || kind == JOB_RESUME; }
+static bool job_plays(job_kind_t kind) { return kind == JOB_UPNEXT; }
 
 static bool same_list(const job_t *a, const job_t *b) {
 	return a->kind == b->kind && a->id == b->id && strcmp(a->text, b->text) == 0;
@@ -1417,15 +1422,8 @@ static bool fetch_started;
 static bool waiting_for_episode;
 
 // The episodes that are known: they are what the address of the one the queue
-// asks for is found from. Filled when a podcast's list arrives, and from the
-// list a tap was made on.
+// asks for is found from. Filled when a podcast's list arrives.
 static podcast_episode_t queued_episodes[PODCAST_MAX_HELD];
-// Whether that array is the whole feed rather than a page of it. Asking its
-// length is not the same question: a podcast with twenty episodes has twenty
-// and no more, and testing the length against the cap would send the player
-// back to the catalogue for the two hundred that do not exist -- once per tap,
-// in front of the sound.
-static bool queued_complete;
 static int queued_count;
 
 static void downloading_note_async(void *user) {
@@ -1537,6 +1535,7 @@ static void prefetch_urgent(const char *wanted_path) {
 // (podcastpage_set_browsing).
 static char browsing_author[PODCAST_AUTHOR_MAX];
 static char browsing_image[PODCAST_URL_MAX];
+static long long browsing_feed_id;
 
 // Downloads an episode and writes the sidecars, with the local path in `out`.
 static bool fetch_episode(const podcast_episode_t *e, char *out, size_t size) {
@@ -1566,6 +1565,16 @@ static void *fetch_main(void *arg) {
 		for (int i = 0; i < queued_count && !known; i++) {
 			if (queued_episodes[i].id == id) {
 				episode = queued_episodes[i];
+				known = true;
+			}
+		}
+
+		// Up Next keeps every record it holds, address included.
+		if (!known) {
+			int k = podcastlists_find(PODCASTLIST_UPNEXT, id, NULL);
+			podcastlist_entry_t entry;
+			if (k >= 0 && podcastlists_get(PODCASTLIST_UPNEXT, k, &entry) && entry.episode.enclosure[0]) {
+				episode = entry.episode;
 				known = true;
 			}
 		}
@@ -1640,6 +1649,13 @@ static void play_started_async(void *user) {
 	(void)user;
 	player_refresh_now_playing();
 	switch_screen(player_screen);
+}
+
+// The same for an episode Up Next started by itself when the one before ended:
+// Now Playing is told, wherever the user is, and nothing is brought up.
+static void play_handed_over_async(void *user) {
+	(void)user;
+	player_refresh_now_playing();
 }
 
 static void job_done_cb(void *user) {
@@ -1750,7 +1766,6 @@ static void run_feed_job(const job_t *job) {
 	} else {
 		int raw = podcast_last_raw_count();
 		queued_count = n;
-		queued_complete = want >= PODCAST_MAX_HELD || raw < want;
 		feed_answer_full = raw >= want;
 	}
 	feed_answer_ticket = (unsigned)job->index;
@@ -1836,63 +1851,134 @@ static double wait_for_resume_point(const char *path, double resume, double dura
 	return reached;
 }
 
-// Downloads queued_episodes[index], queues it and the ones after it, and
-// starts it -- from where it was left, if it was. False, with result_error
-// set, when the download cannot start.
-static bool play_queued_from(int index) {
-	// Drop whatever was coming down: this is the user's order, not a fetch
-	// ahead.
-	streamturn_abandon_all();
-	podcastcache_set_network_wanted(true);
+// ---------------------------------------------------------------------------
+// Up Next
+//
+// Every episode started from the section goes to the top of Up Next and plays
+// with the entries after it queued behind it, which is what the side keys
+// step through. What starts when an episode ENDS is not left to that queue,
+// which is a copy of the moment: podcastpage_episode_finished() takes it from
+// Up Next as it is then, and stops when Up Next is empty.
+// ---------------------------------------------------------------------------
 
-	char path[512];
-	if (!fetch_episode(&queued_episodes[index], path, sizeof(path))) {
-		snprintf(result_error, sizeof(result_error), "%s", podcastcache_last_error());
+static podcastlist_entry_t *upnext_scratch; // PODCASTLIST_MAX of them, on first use
+static char upnext_paths[PODCASTLIST_MAX][512];
+static const char *upnext_path_ptr[PODCASTLIST_MAX];
+
+// The queue playing is the one Up Next built, as long as the player's queue
+// has not changed since (playlist_revision()).
+static volatile unsigned upnext_queue_revision;
+static volatile bool upnext_queue_valid;
+
+// The file `entry` plays from without the network: its download, or a complete
+// copy in the cache.
+static bool entry_local(const podcastlist_entry_t *entry, char *out, size_t size) {
+	if (entry->path[0] && access(entry->path, F_OK) == 0 && !growfile_is_growing(entry->path)) {
+		snprintf(out, size, "%s", entry->path);
+		return true;
+	}
+	return entry->episode.id > 0 && podcastcache_find(entry->episode.id, out, size) && !growfile_is_growing(out);
+}
+
+static bool same_entry(const podcastlist_entry_t *a, const podcastlist_entry_t *b) {
+	if (a->episode.id > 0 && a->episode.id == b->episode.id) {
+		return true;
+	}
+	return a->path[0] && strcmp(a->path, b->path) == 0;
+}
+
+// The tags, with the podcast's author and artwork when it is the one being
+// browsed: what the player's follow star takes.
+static void entry_sidecars(const podcast_episode_t *q, bool cover_now) {
+	bool browsed = q->feed_id > 0 && q->feed_id == browsing_feed_id;
+	podcastcache_write_sidecars(q->id, q->mime, q->title, q->feed_title[0] ? q->feed_title : NULL, q->feed_id,
+								browsed ? browsing_author : "", browsed && browsing_image[0] ? browsing_image : q->image,
+								q->image, cover_now);
+}
+
+// On the worker: Up Next's entry `index`, moved to the top and started, from
+// where it was left. False, with result_error set, when it cannot start.
+static bool play_upnext(int index, bool stay) {
+	if (!upnext_scratch) {
+		upnext_scratch = malloc(sizeof(*upnext_scratch) * PODCASTLIST_MAX);
+	}
+	podcastlist_entry_t head;
+	if (!upnext_scratch || !podcastlists_get(PODCASTLIST_UPNEXT, index, &head)) {
+		snprintf(result_error, sizeof(result_error), "%s", tr("podcast_that_episode_is_gone"));
 		return false;
 	}
-
-	// Where it was left, by its id: the same whether it was streamed or kept.
-	double resume = 0;
-	podcaststate_t state;
-	if (podcaststate_get_episode(queued_episodes[index].id, &state) && !state.played && state.position > 5.0) {
-		double duration = state.duration > 0 ? state.duration : queued_episodes[index].duration_secs;
-		resume = wait_for_resume_point(path, state.position - 3.0, duration);
+	if (index > 0) {
+		podcastlists_move(PODCASTLIST_UPNEXT, index, 0);
 	}
 
-	// The queue: this episode and the ones AFTER it in the list, that is,
-	// going back in time. The others are not downloaded now -- they come
-	// down when their turn arrives (see podcastpage_prepare_track).
-	static char paths[PODCAST_QUEUE_MAX][512];
-	static const char *path_ptr[PODCAST_QUEUE_MAX];
-	int count = 0;
-	for (int i = index; i < queued_count && count < PODCAST_QUEUE_MAX; i++) {
-		if (i == index) {
-			snprintf(paths[count], sizeof(paths[0]), "%s", path);
-		} else if (!podcastcache_find(queued_episodes[i].id, paths[count], sizeof(paths[0]))) {
-			podcastcache_path(queued_episodes[i].id, queued_episodes[i].mime, paths[count],
-							  sizeof(paths[0]));
-
-			// The tags for the whole queue at once, as Qobuz does and
-			// for the same reason: they are text files of a few dozen
-			// bytes and cost nothing, and without them the Queue page
-			// would show the file name, which is the id, for every
-			// episode not yet downloaded. Not the cover: that is an
-			// image to download, and it is fetched when the episode's
-			// turn comes.
-			const podcast_episode_t *q = &queued_episodes[i];
-			podcastcache_write_sidecars(q->id, q->mime, q->title,
-										q->feed_title[0] ? q->feed_title : NULL, q->feed_id,
-										browsing_author, browsing_image, q->image, false);
+	char *path = upnext_paths[0];
+	double resume = -1.0;
+	if (!entry_local(&head, path, sizeof(upnext_paths[0]))) {
+		if (head.episode.id <= 0) {
+			snprintf(result_error, sizeof(result_error), "%s", tr("podcast_that_episode_is_gone"));
+			return false;
 		}
-		path_ptr[count] = paths[count];
-		count++;
+		// Drop whatever was coming down: this is the user's order, not a fetch
+		// ahead.
+		streamturn_abandon_all();
+		podcastcache_set_network_wanted(true);
+		podcast_episode_t record = head.episode;
+		if (!record.enclosure[0]) {
+			// Known only from where it was left: its feed has the address.
+			if (!podcast_episode_in_feed(record.feed_id, record.id, &record)) {
+				snprintf(result_error, sizeof(result_error), "%s", podcast_last_error());
+				return false;
+			}
+			head.episode = record;
+			podcastlists_put(PODCASTLIST_UPNEXT, &head, 0);
+		}
+		if (!podcastcache_start(record.id, record.enclosure, record.mime, record.duration_secs, path,
+								sizeof(upnext_paths[0]))) {
+			snprintf(result_error, sizeof(result_error), "%s", podcastcache_last_error());
+			return false;
+		}
+		entry_sidecars(&record, true);
+		// A file still coming down is not resumed by the player itself: the
+		// point it was left at has to have arrived first.
+		podcaststate_t state;
+		if (podcaststate_get_episode(record.id, &state) && !state.played && state.position > 5.0) {
+			double duration = state.duration > 0 ? state.duration : record.duration_secs;
+			double at = wait_for_resume_point(path, state.position - 3.0, duration);
+			resume = at > 0 ? at : -1.0;
+		}
+	}
+	upnext_path_ptr[0] = path;
+	int count = 1;
+
+	// Behind it, the rest of Up Next. Not downloaded now: each comes down when
+	// its turn arrives (podcastpage_prepare_track). Only the tags are written,
+	// a few dozen bytes each, so the Queue page has titles.
+	int n = podcastlists_snapshot(PODCASTLIST_UPNEXT, upnext_scratch, PODCASTLIST_MAX);
+	for (int i = 0; i < n && count < PODCASTLIST_MAX; i++) {
+		const podcastlist_entry_t *e = &upnext_scratch[i];
+		if (same_entry(e, &head)) {
+			continue;
+		}
+		char *p = upnext_paths[count];
+		if (!entry_local(e, p, sizeof(upnext_paths[0]))) {
+			if (e->episode.id <= 0 || !e->episode.enclosure[0]) {
+				continue;
+			}
+			podcastcache_path(e->episode.id, e->episode.mime, p, sizeof(upnext_paths[0]));
+			entry_sidecars(&e->episode, false);
+		}
+		upnext_path_ptr[count++] = p;
 	}
 
-	// _ordered: a podcast queue already has its order, newest first
-	// going back. Plain device_state_play_list would shuffle the
-	// episodes whenever the play mode is random.
-	device_state_play_list_ordered_at(path_ptr, count, 0, resume > 0 ? resume : -1.0);
-	gui_post(play_started_async, NULL);
+	// _ordered: Up Next has its order. Plain device_state_play_list would
+	// shuffle it whenever the play mode is random.
+	device_state_play_list_ordered_at(upnext_path_ptr, count, 0, resume);
+	upnext_queue_revision = playlist_revision();
+	upnext_queue_valid = true;
+	// The player refreshed itself when the last episode ended, before this
+	// one was started on the worker: it has to be told again, or it goes on
+	// showing the episode that ended.
+	gui_post(stay ? play_handed_over_async : play_started_async, NULL);
 	return true;
 }
 
@@ -1995,51 +2081,9 @@ static void *worker_main(void *arg) {
 			result_raw = result_count;
 			break;
 
-		case JOB_PLAY: {
-			// The list the tap was made on is the podcast page's: the episode
-			// tapped and the ones after it are taken from there. The id says it
-			// is still the same list.
-			int index = job.index;
-			if (index < 0 || index >= feed_count || result_episodes[index].id != job.id) {
-				snprintf(result_error, sizeof(result_error), "%s", tr("podcast_that_episode_is_gone"));
-				break;
-			}
-			memcpy(queued_episodes, result_episodes, sizeof(result_episodes[0]) * (size_t)feed_count);
-			queued_count = feed_count;
-			queued_complete = !feed_more_flag;
-			play_queued_from(index);
+		case JOB_UPNEXT:
+			play_upnext(job.index, job.stay);
 			break;
-		}
-
-		case JOB_RESUME: {
-			// The podcast's list first, so the episodes after this one follow it
-			// as they would from a tap; the one episode alone when it is older
-			// than the first step of the list, or the podcast is not known.
-			int n = job.feed > 0 ? podcast_episodes(job.feed, queued_episodes, PODCAST_EPISODES_STEP) : -1;
-			int index = -1;
-			if (n > 0) {
-				queued_count = n;
-				queued_complete = podcast_last_raw_count() < PODCAST_EPISODES_STEP;
-				for (int i = 0; i < n && index < 0; i++) {
-					if (queued_episodes[i].id == job.id) {
-						index = i;
-					}
-				}
-			}
-			if (index < 0) {
-				podcast_episode_t one;
-				if (!podcast_episode_in_feed(job.feed, job.id, &one)) {
-					snprintf(result_error, sizeof(result_error), "%s", podcast_last_error());
-					break;
-				}
-				queued_episodes[0] = one;
-				queued_count = 1;
-				queued_complete = true;
-				index = 0;
-			}
-			play_queued_from(index);
-			break;
-		}
 
 		case JOB_NONE:
 		default:
@@ -2330,8 +2374,10 @@ static void dl_build(gui_config_t *cfg) {
 	lv_timer_pause(dl_timer);
 }
 
-void podcastpage_feed_download_many(const int *indices, int count, const char *feed_title) {
-	if (!indices || count <= 0) {
+// The episodes `episodes` into the folder of `feed_title`, one after the other
+// behind the same card.
+static void download_episodes(const podcast_episode_t *episodes, int count, const char *feed_title) {
+	if (!episodes || count <= 0) {
 		return;
 	}
 	// One queue at a time: while it runs, its card covers the page.
@@ -2347,10 +2393,7 @@ void podcastpage_feed_download_many(const int *indices, int count, const char *f
 	dl_queue_count = 0;
 	bool all_there = true;
 	for (int i = 0; i < count; i++) {
-		if (indices[i] < 0 || indices[i] >= feed_count) {
-			continue;
-		}
-		dl_queue[dl_queue_count] = result_episodes[indices[i]];
+		dl_queue[dl_queue_count] = episodes[i];
 		all_there = all_there && podcastdl_exists(&dl_queue[dl_queue_count], feed_title);
 		dl_queue_count++;
 	}
@@ -2379,8 +2422,48 @@ void podcastpage_feed_download_many(const int *indices, int count, const char *f
 	lv_timer_resume(dl_timer);
 }
 
+void podcastpage_feed_download_many(const int *indices, int count, const char *feed_title) {
+	if (!indices || count <= 0) {
+		return;
+	}
+	podcast_episode_t *episodes = calloc((size_t)count, sizeof(*episodes));
+	if (!episodes) {
+		toast_error(tr("podcast_download_failed"));
+		return;
+	}
+	int n = 0;
+	for (int i = 0; i < count; i++) {
+		if (indices[i] >= 0 && indices[i] < feed_count) {
+			episodes[n++] = result_episodes[indices[i]];
+		}
+	}
+	download_episodes(episodes, n, feed_title);
+	free(episodes);
+}
+
 void podcastpage_feed_download(int index, const char *feed_title) {
 	podcastpage_feed_download_many(&index, 1, feed_title);
+}
+
+void podcastpage_download_entry(const podcastlist_entry_t *entry) {
+	if (!entry || entry->episode.id <= 0 || !entry->episode.enclosure[0]) {
+		return;
+	}
+	// The folder is the podcast's, with its artwork: the entry's is what is
+	// known. The one download starts here and now, so the podcast being
+	// browsed gets its own back straight after.
+	static char author[PODCAST_AUTHOR_MAX];
+	static char image[PODCAST_URL_MAX];
+	long long feed_id = browsing_feed_id;
+	snprintf(author, sizeof(author), "%s", browsing_author);
+	snprintf(image, sizeof(image), "%s", browsing_image);
+	browsing_feed_id = entry->episode.feed_id;
+	browsing_author[0] = '\0';
+	snprintf(browsing_image, sizeof(browsing_image), "%.*s", (int)sizeof(browsing_image) - 1, entry->episode.image);
+	download_episodes(&entry->episode, 1, entry->episode.feed_title);
+	browsing_feed_id = feed_id;
+	snprintf(browsing_author, sizeof(browsing_author), "%s", author);
+	snprintf(browsing_image, sizeof(browsing_image), "%s", image);
 }
 
 // ---------------------------------------------------------------------------
@@ -2391,59 +2474,145 @@ void podcastpage_set_browsing(const podcast_feed_t *feed) {
 	if (!feed) {
 		return;
 	}
+	browsing_feed_id = feed->id;
 	snprintf(browsing_author, sizeof(browsing_author), "%s", feed->author);
 	snprintf(browsing_image, sizeof(browsing_image), "%s", feed->image);
 }
 
-void podcastpage_feed_play(int index) {
-	if (index < 0 || index >= feed_count) {
+void podcastpage_entry_from_episode(const podcast_episode_t *episode, podcastlist_entry_t *out) {
+	memset(out, 0, sizeof(*out));
+	if (!episode) {
 		return;
 	}
-	// No toast: a timed one would leave while the download it is about
-	// carries on. run_ex() puts the veil up instead, with the same words on
-	// it, and takes it down when the episode actually starts.
+	out->episode = *episode;
+	// Kept on the card: that file, so it plays without the network.
+	if (podcastdl_path(&out->episode, out->episode.feed_title, out->path, sizeof(out->path)) &&
+		access(out->path, F_OK) != 0) {
+		out->path[0] = '\0';
+	}
+}
+
+void podcastpage_entry_from_state(const podcaststate_t *state, podcastlist_entry_t *out) {
+	memset(out, 0, sizeof(*out));
+	if (!state) {
+		return;
+	}
+	out->episode.id = state->episode_id;
+	out->episode.feed_id = state->feed_id;
+	out->episode.duration_secs = (int)state->duration;
+	snprintf(out->episode.title, sizeof(out->episode.title), "%s", state->title);
+	snprintf(out->episode.feed_title, sizeof(out->episode.feed_title), "%s", state->show);
+	snprintf(out->episode.image, sizeof(out->episode.image), "%s", state->image);
+	// Only a file of the Podcast folder: a copy in the cache is found by its id,
+	// and is gone by the next boot.
+	if (state->path[0] && podcastdl_owns(state->path)) {
+		snprintf(out->path, sizeof(out->path), "%s", state->path);
+	}
+}
+
+// Up Next's entry `index` to the worker. `stay`: an episode that ended handing
+// over, with no veil and no player brought up.
+static void upnext_run(int index, bool stay, bool needs_network) {
 	job_t job = {0};
-	job.kind = JOB_PLAY;
+	job.kind = JOB_UPNEXT;
 	job.index = index;
-	job.id = result_episodes[index].id;
-	run(&job);
+	job.stay = stay;
+	if (stay || !needs_network) {
+		start_worker();
+		submit(&job);
+	} else {
+		// The veil covers the wait for the first bytes, as for any download.
+		run(&job);
+	}
 }
 
-bool podcastpage_feed_play_next(int index) {
-	if (index < 0 || index >= feed_count) {
-		return false;
-	}
-	const podcast_episode_t *e = &result_episodes[index];
-	char path[512];
-	// Kept on the card, or already in the cache: that file. Otherwise the
-	// cache's name for it, with the tags written now, and the episode comes
-	// down when its turn arrives (podcastpage_prepare_track).
-	if (!podcastdl_path(e, e->feed_title, path, sizeof(path)) || access(path, F_OK) != 0) {
-		if (!podcastcache_find(e->id, path, sizeof(path))) {
-			podcastcache_path(e->id, e->mime, path, sizeof(path));
-			podcastcache_write_sidecars(e->id, e->mime, e->title, e->feed_title[0] ? e->feed_title : NULL,
-										e->feed_id, browsing_author, browsing_image, e->image, false);
-		}
-	}
-	if (!path[0]) {
-		return false;
-	}
-	return playlist_insert_next(path);
-}
+static bool catalogue_reachable(void) { return podcast_configured() && network_up(); }
 
-void podcastpage_resume(const podcaststate_t *state) {
-	if (!state || state->episode_id <= 0) {
+void podcastpage_play_entry(const podcastlist_entry_t *entry) {
+	if (!entry) {
 		return;
 	}
-	if (offline) {
+	char local[512];
+	bool here = entry_local(entry, local, sizeof(local));
+	if (!here && entry->episode.id <= 0) {
+		toast_error(tr("podcast_that_episode_is_gone"));
+		return;
+	}
+	if (!here && !catalogue_reachable()) {
 		toast_error(tr("enable_wi_fi_first"));
 		return;
 	}
-	job_t job = {0};
-	job.kind = JOB_RESUME;
-	job.id = state->episode_id;
-	job.feed = state->feed_id;
-	run(&job);
+	if (!podcastlists_put(PODCASTLIST_UPNEXT, entry, 0)) {
+		toast_error(tr("playlist_cannot_add_the_tracks"));
+		return;
+	}
+	upnext_run(0, false, !here);
+}
+
+// Whether `entry` is the episode loaded in the player.
+static bool entry_is_now(const podcastlist_entry_t *entry) {
+	static device_state_t now;
+	device_state_get(&now);
+	if (now.live || now.status == AUDIO_STATUS_STOPPED || !podcastcache_is_episode(now.current_file)) {
+		return false;
+	}
+	if (entry->path[0] && strcmp(entry->path, now.current_file) == 0) {
+		return true;
+	}
+	return entry->episode.id > 0 && podcastcache_episode_id(now.current_file) == entry->episode.id;
+}
+
+bool podcastpage_play_next_entry(const podcastlist_entry_t *entry) {
+	if (!entry) {
+		return false;
+	}
+	// Under the episode playing when that one is Up Next's first.
+	podcastlist_entry_t head;
+	int at = 0;
+	if (podcastlists_get(PODCASTLIST_UPNEXT, 0, &head) && entry_is_now(&head)) {
+		if (same_entry(&head, entry)) {
+			return true;
+		}
+		at = 1;
+	}
+	return podcastlists_put(PODCASTLIST_UPNEXT, entry, at);
+}
+
+bool podcastpage_episode_finished(const char *path, bool go_on) {
+	if (!path || !path[0]) {
+		return false;
+	}
+	int k = podcastlists_find(PODCASTLIST_UPNEXT, podcastcache_episode_id(path), path);
+	bool ours = k >= 0 || (upnext_queue_valid && playlist_revision() == upnext_queue_revision);
+	if (k >= 0) {
+		podcastlists_remove(PODCASTLIST_UPNEXT, k);
+	}
+	int n = podcastlists_count(PODCASTLIST_UPNEXT);
+	if (!ours && n == 0) {
+		return false; // not an episode of Up Next: its queue goes on as before
+	}
+	upnext_queue_valid = false;
+	if (!go_on) {
+		return true;
+	}
+	// The first that can play now: without the network, only what is on the
+	// card.
+	bool reachable = catalogue_reachable();
+	for (int i = 0; i < n; i++) {
+		podcastlist_entry_t entry;
+		char local[512];
+		if (!podcastlists_get(PODCASTLIST_UPNEXT, i, &entry)) {
+			break;
+		}
+		bool here = entry_local(&entry, local, sizeof(local));
+		if (here || (reachable && entry.episode.id > 0)) {
+			fprintf(stderr, "podcast: episode ended, Up Next goes on with '%s'\n", entry.episode.title);
+			upnext_run(i, true, !here);
+			return true;
+		}
+	}
+	fprintf(stderr, "podcast: episode ended, Up Next has nothing to play: stopping\n");
+	return true;
 }
 
 void podcastpage_hero_request(const char *url, int size) {
@@ -2682,7 +2851,7 @@ static void place_list_body(void) {
 	if (!top_block || !list_body) {
 		return;
 	}
-	bool any = !lv_obj_is_hidden(now_header) || !lv_obj_is_hidden(continue_header) ||
+	bool any = !lv_obj_is_hidden(lists_block) || !lv_obj_is_hidden(now_header) || !lv_obj_is_hidden(continue_header) ||
 			   (card_empty && !lv_obj_is_hidden(card_empty));
 	lv_obj_set_hidden(top_block, !any);
 	int y = 0;
@@ -2701,10 +2870,32 @@ static void place_list_body(void) {
 	}
 }
 
+// The three rows: on the followed podcasts, and on the card's when there is no
+// network -- the followed ones cannot be reached then, and a downloaded
+// episode in Up Next or among the favourites still plays.
+static void refresh_lists_rows(void) {
+	bool shown = (list_kind == JOB_FOLLOWED || (offline && list_kind == JOB_CARD)) &&
+				 (!note_label || lv_obj_is_hidden(note_label));
+	lv_obj_set_hidden(lists_block, !shown);
+	lists_seen = podcastlists_revision();
+	if (!shown) {
+		return;
+	}
+	for (int i = 0; i < PODCASTLIST_COUNT; i++) {
+		int n = i == PODCASTLIST_NEW ? podcastcard_new_count() : podcastlists_count((podcastlist_t)i);
+		if (i == PODCASTLIST_NEW && n == 0 && podcastpage_new_refreshing()) {
+			lv_label_set_text(lists_count[i], "\xE2\x80\xA6"); // still being read
+		} else {
+			lv_label_set_text_fmt(lists_count[i], "%d", n);
+		}
+	}
+}
+
 static void refresh_listening(void) {
 	if (!top_block) {
 		return;
 	}
+	refresh_lists_rows();
 	bool home = listen_home();
 
 	static device_state_t now;
@@ -2792,19 +2983,10 @@ static void listen_tick(void) {
 }
 
 static void continue_play(const podcaststate_t *st) {
-	// An episode of the catalogue goes back through its podcast's list when
-	// the network allows, so the episodes after it follow it; a file on the
-	// card, or anything without the network, plays from where it is.
-	bool kept = st->path[0] && podcastdl_owns(st->path);
-	if (st->episode_id > 0 && !offline && !kept) {
-		browsing_author[0] = '\0';
-		snprintf(browsing_image, sizeof(browsing_image), "%.*s", (int)sizeof(browsing_image) - 1, st->image);
-		podcastpage_resume(st);
-		return;
-	}
-	if (!podcastcard_play(st)) {
-		toast_error(tr("podcast_that_episode_is_gone"));
-	}
+	// Through Up Next, like any episode started here: to its top.
+	podcastlist_entry_t entry;
+	podcastpage_entry_from_state(st, &entry);
+	podcastpage_play_entry(&entry);
 }
 
 static void listen_row_cb(lv_event_t *e) {
@@ -2920,6 +3102,56 @@ static void build_listen_row(listen_row_t *row, lv_obj_t *parent) {
 	lv_obj_set_hidden(row->button, true);
 }
 
+static void lists_row_cb(lv_event_t *e) {
+	if (switcher_back_drag_active() || player_sheet_drag_active()) {
+		return;
+	}
+	podcastcard_open_list((int)(intptr_t)lv_event_get_user_data(e));
+}
+
+static void build_lists_row(podcastlist_t which, const lv_image_dsc_t *icon, const char *text) {
+	lv_obj_t *button = lv_btn_create(lists_block);
+	lv_obj_set_size(button, lv_pct(100), 64);
+	lv_obj_add_style(button, &theme_style_card, 0);
+	lv_obj_add_style(button, &theme_style_card_pressed, LV_STATE_PRESSED);
+	lv_obj_set_style_radius(button, 12, 0);
+	lv_obj_set_style_border_width(button, 0, 0);
+	lv_obj_set_style_shadow_width(button, 0, 0);
+	lv_obj_set_style_pad_hor(button, 14, 0);
+	lv_obj_set_style_pad_column(button, 12, 0);
+	lv_obj_set_scrollable(button, false);
+	lv_obj_set_flex_flow(button, LV_FLEX_FLOW_ROW);
+	lv_obj_set_flex_align(button, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+	lv_obj_set_event_bubble(button, true);
+	lv_obj_add_event_cb(button, lists_row_cb, LV_EVENT_CLICKED, (void *)(intptr_t)which);
+
+	lv_obj_t *image = lv_image_create(button);
+	lv_image_set_src(image, icon);
+	lv_obj_add_style(image, &theme_style_icon, 0);
+	lv_obj_set_style_image_recolor_opa(image, LV_OPA_COVER, 0);
+	lv_obj_set_event_bubble(image, true);
+
+	lv_obj_t *label = lv_label_create(button);
+	lv_label_set_text(label, tr(text));
+	lv_label_set_long_mode(label, LV_LABEL_LONG_DOT);
+	lv_obj_set_flex_grow(label, 1);
+	lv_obj_add_style(label, &theme_style_text, 0);
+	lv_obj_set_style_text_font(label, &font_ui_20, 0);
+	lv_obj_set_event_bubble(label, true);
+
+	lists_count[which] = lv_label_create(button);
+	lv_label_set_text(lists_count[which], "");
+	lv_obj_add_style(lists_count[which], &theme_style_text_dim, 0);
+	lv_obj_set_style_text_font(lists_count[which], &font_ui_18, 0);
+	lv_obj_set_event_bubble(lists_count[which], true);
+
+	lv_obj_t *chevron = lv_image_create(button);
+	lv_image_set_src(chevron, &icon_chevron_right);
+	lv_obj_add_style(chevron, &theme_style_icon, 0);
+	lv_obj_set_style_image_recolor_opa(chevron, LV_OPA_COVER, 0);
+	lv_obj_set_event_bubble(chevron, true);
+}
+
 static void build_top_block(int width) {
 	top_block = lv_obj_create(list_container);
 	lv_obj_remove_style_all(top_block);
@@ -2929,6 +3161,18 @@ static void build_top_block(int width) {
 	lv_obj_set_scrollable(top_block, false);
 	lv_obj_set_event_bubble(top_block, true);
 	lv_obj_set_flex_flow(top_block, LV_FLEX_FLOW_COLUMN);
+
+	lists_block = lv_obj_create(top_block);
+	lv_obj_remove_style_all(lists_block);
+	lv_obj_set_size(lists_block, lv_pct(100), LV_SIZE_CONTENT);
+	lv_obj_set_style_pad_row(lists_block, 10, 0);
+	lv_obj_set_scrollable(lists_block, false);
+	lv_obj_set_event_bubble(lists_block, true);
+	lv_obj_set_flex_flow(lists_block, LV_FLEX_FLOW_COLUMN);
+	build_lists_row(PODCASTLIST_NEW, &icon_podcast_episodes, "podcast_list_new");
+	build_lists_row(PODCASTLIST_UPNEXT, &icon_list_queue, "podcast_list_up_next");
+	build_lists_row(PODCASTLIST_FAVOURITES, &icon_star, "favourites");
+	lv_obj_set_hidden(lists_block, true);
 
 	now_header = make_header(top_block, "podcast_now_listening");
 	build_listen_row(&listen[0], top_block);
@@ -3478,6 +3722,7 @@ static void refresh_page_state(void) {
 		return;
 	}
 	backfill_start();
+	podcastpage_new_refresh(false);
 
 	if (!have_current_list) {
 		// First entry: start from the followed list, which asks nothing of the
@@ -3513,7 +3758,7 @@ static void states_follow(void) {
 		return;
 	}
 	unsigned now = podcaststate_revision();
-	if (now == states_seen) {
+	if (now == states_seen && podcastlists_revision() == lists_seen) {
 		listen_tick();
 		return;
 	}
@@ -3915,6 +4160,162 @@ static void backfill_start(void) {
 		free(ids);
 	}
 }
+
+// ---------------------------------------------------------------------------
+// New: the newest episodes not yet heard of the followed podcasts
+//
+// Read from every followed feed in turn, on a thread of its own -- fifty feeds
+// are minutes on a slow network, and the page's worker must stay free for what
+// is tapped meanwhile. At most every half hour, when the page opens with a
+// network, or when the corner of the New list asks. Each feed is read without
+// the reader's cache (podcast_newest_episodes), so a podcast's page open
+// meanwhile keeps its own. The list is kept in podcast.db and shows at once.
+// ---------------------------------------------------------------------------
+
+#define NEW_EVERY_SECS (30 * 60)
+// Newest first, each feed is read only as far as its episodes can still make
+// the list.
+#define NEW_PER_FEED 100
+
+typedef struct {
+	podcast_feed_t feeds[PODCASTSUBS_MAX];
+	int feed_count;
+	podcastlist_entry_t old[PODCASTLIST_MAX]; // the list before: what a feed that does not answer keeps
+	int old_count;
+	podcastlist_entry_t fresh[PODCASTLIST_MAX];
+	int fresh_count; // -1 when no feed answered: the list stays as it was
+	podcast_episode_t episodes[NEW_PER_FEED];
+} new_job_t;
+
+static bool new_running;
+static bool new_ever;
+static long new_started_at;
+static int new_subs_seen;
+
+static long monotonic_secs(void) {
+	struct timespec t;
+	clock_gettime(CLOCK_MONOTONIC, &t);
+	return (long)t.tv_sec;
+}
+
+// Into the list, newest first. False when it is full of newer ones.
+static bool new_insert(new_job_t *job, const podcast_episode_t *episode, const char *path) {
+	int n = job->fresh_count;
+	if (n == PODCASTLIST_MAX && episode->published <= job->fresh[n - 1].episode.published) {
+		return false;
+	}
+	for (int i = 0; i < n; i++) {
+		if (job->fresh[i].episode.id == episode->id) {
+			return true; // a feed listing one episode twice
+		}
+	}
+	int at = n;
+	while (at > 0 && job->fresh[at - 1].episode.published < episode->published) {
+		at--;
+	}
+	if (n == PODCASTLIST_MAX) {
+		n--;
+	}
+	memmove(&job->fresh[at + 1], &job->fresh[at], (size_t)(n - at) * sizeof(job->fresh[0]));
+	podcastlist_entry_t *e = &job->fresh[at];
+	memset(e, 0, sizeof(*e));
+	e->episode = *episode;
+	if (path && path[0]) {
+		snprintf(e->path, sizeof(e->path), "%s", path);
+	} else if (!podcastdl_path(episode, episode->feed_title, e->path, sizeof(e->path)) ||
+			   access(e->path, F_OK) != 0) {
+		e->path[0] = '\0';
+	}
+	job->fresh_count = n + 1;
+	return true;
+}
+
+static void new_done_cb(void *user) {
+	new_job_t *job = user;
+	if (job->fresh_count >= 0) {
+		podcastlists_replace(PODCASTLIST_NEW, job->fresh, job->fresh_count);
+	}
+	free(job);
+	new_running = false;
+	refresh_listening();
+}
+
+static void *new_main(void *arg) {
+	new_job_t *job = arg;
+	thread_be_background("podcast new");
+	job->fresh_count = 0;
+	int answered = 0;
+	for (int f = 0; f < job->feed_count; f++) {
+		const podcast_feed_t *feed = &job->feeds[f];
+		int n = podcast_newest_episodes(feed->id, job->episodes, NEW_PER_FEED);
+		if (n < 0) {
+			for (int i = 0; i < job->old_count; i++) {
+				if (job->old[i].episode.feed_id == feed->id) {
+					new_insert(job, &job->old[i].episode, job->old[i].path);
+				}
+			}
+			continue;
+		}
+		answered++;
+		for (int i = 0; i < n; i++) {
+			podcast_episode_t *e = &job->episodes[i];
+			podcaststate_t state;
+			if (podcaststate_get_episode(e->id, &state) && state.played) {
+				continue;
+			}
+			if (!e->feed_title[0]) {
+				snprintf(e->feed_title, sizeof(e->feed_title), "%s", feed->title);
+			}
+			if (!e->image[0]) {
+				snprintf(e->image, sizeof(e->image), "%s", feed->image);
+			}
+			if (!new_insert(job, e, NULL)) {
+				break; // the rest of this feed is older still
+			}
+		}
+	}
+	if (answered == 0) {
+		job->fresh_count = -1;
+	}
+	fprintf(stderr, "podcast: New read from %d of %d feeds, %d episodes\n", answered, job->feed_count,
+			job->fresh_count);
+	if (!gui_post(new_done_cb, job)) {
+		free(job);
+		new_running = false;
+	}
+	return NULL;
+}
+
+void podcastpage_new_refresh(bool force) {
+	int subs = podcastsubs_count();
+	if (new_running || subs == 0 || !catalogue_reachable()) {
+		return;
+	}
+	long now = monotonic_secs();
+	if (!force && new_ever && now - new_started_at < NEW_EVERY_SECS && subs == new_subs_seen) {
+		return;
+	}
+	new_job_t *job = malloc(sizeof(*job));
+	if (!job) {
+		return;
+	}
+	// The followed list is the GUI's: read here, handed over.
+	job->feed_count = podcastsubs_list(job->feeds, PODCASTSUBS_MAX);
+	job->old_count = podcastlists_snapshot(PODCASTLIST_NEW, job->old, PODCASTLIST_MAX);
+	new_running = true;
+	new_ever = true;
+	new_started_at = now;
+	new_subs_seen = subs;
+	pthread_t thread;
+	if (pthread_create(&thread, NULL, new_main, job) == 0) {
+		pthread_detach(thread);
+	} else {
+		free(job);
+		new_running = false;
+	}
+}
+
+bool podcastpage_new_refreshing(void) { return new_running; }
 
 bool podcastpage_open_feed(long long feed_id, const char *title) {
 	if (feed_id <= 0 || !podcast_configured()) {

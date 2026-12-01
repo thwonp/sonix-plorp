@@ -92,6 +92,10 @@ int podcast_trending(podcast_feed_t *out, int max);
 // A podcast's episodes, most recent first.
 int podcast_episodes(long long feed_id, podcast_episode_t *out, int max);
 
+// The same, read fresh and kept nowhere: for a background sweep over many
+// podcasts, which must not disturb the list a podcast's page is reading.
+int podcast_newest_episodes(long long feed_id, podcast_episode_t *out, int max);
+
 // A single podcast, by id. Needed by "My podcasts", which stores ids rather
 // than titles, so a podcast that is renamed stays the right one.
 bool podcast_feed(long long feed_id, podcast_feed_t *out);

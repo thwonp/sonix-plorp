@@ -44,6 +44,7 @@
 #include "src/system/library/lyrics.h"
 #include "src/system/device/led.h"
 #include "src/system/playback/playlist.h"
+#include "src/gui/streaming/podcastpage.h"
 #include "src/system/streaming/podcast.h"
 #include "src/system/streaming/podcastcache.h"
 #include "src/system/streaming/podcastsubs.h"
@@ -4110,6 +4111,14 @@ static void handle_track_finished(void) {
 	// for, which is what makes this the cheaper half of the audiobook's version.
 	char path[512];
 	audio_get_current_file(path, sizeof(path));
+	// A podcast episode with Up Next behind it: the next one there starts, or
+	// nothing does, whatever the queue holds (podcastpage.c). Not even that
+	// with "stop at the end of the episode", but the episode still leaves Up
+	// Next.
+	if (podcastcache_is_episode(path) && podcastpage_episode_finished(path, !podcast_stop_at_episode_end())) {
+		refresh_now_playing();
+		return;
+	}
 	if (podcast_stop_at_episode_end() && podcastcache_is_episode(path)) {
 		fprintf(stderr, "player: end of the episode; not starting the next\n");
 		refresh_now_playing();

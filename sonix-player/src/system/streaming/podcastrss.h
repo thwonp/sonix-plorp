@@ -46,6 +46,11 @@ bool podcastrss_read_feed(const char *url, podcast_feed_t *feed);
 // does not fetch it again.
 int podcastrss_episodes(long long feed_id, podcast_episode_t *out, int max, int *raw_count);
 bool podcastrss_feed(long long feed_id, podcast_feed_t *out);
+
+// The newest `max` episodes of a feed, read now and NOT kept: a sweep over
+// every followed podcast (New, in podcastpage.c) must not push out the feed a
+// podcast's page is reading in steps from the cache above.
+int podcastrss_episodes_uncached(long long feed_id, podcast_episode_t *out, int max);
 bool podcastrss_episode(long long feed_id, long long episode_id, podcast_episode_t *out);
 
 #endif /* PODCASTRSS_H */

@@ -26,6 +26,7 @@
 #include "src/system/playback/device_state.h"
 #include "src/system/playback/playlist.h"
 #include "src/system/streaming/jellyfin.h"
+#include "src/system/streaming/plex.h"
 #include "src/system/streaming/msrvcache.h"
 #include "src/system/streaming/streamturn.h"
 
@@ -54,6 +55,7 @@
 // prefetch looks its server up here rather than trusting `current`.
 static const msrv_ops_t *const SOURCES[] = {
 	&jellyfin_ops,
+	&plex_ops,
 };
 
 static const msrv_ops_t *ops_for_tag(const char *tag) {

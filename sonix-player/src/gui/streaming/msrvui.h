@@ -1,0 +1,37 @@
+#ifndef MSRVUI_H
+#define MSRVUI_H
+
+#include <stdbool.h>
+
+#include "lvgl/lvgl.h"
+#include "src/gui/shell/gui.h"
+
+// The pieces the media servers' settings pages (jellyfinsetup, plexsetup)
+// have in common: work run off the interface thread, a text entry screen, the
+// quality pills and the "enter this code elsewhere" screen.
+
+void msrvui_init(gui_config_t *cfg);
+
+// Runs `work(arg)` on a short-lived thread, then `done(ok, arg)` on the
+// interface thread. `busy_key`, when given, shows a busy toast meanwhile.
+void msrvui_run(const char *busy_key, bool (*work)(void *), void (*done)(bool, void *), void *arg);
+
+// One field and the keyboard. `accept` gets the text on the interface thread,
+// after the screen has gone back to `back`.
+void msrvui_entry_open(const char *title_key, const char *note_key, const char *text, lv_obj_t *back,
+					   void (*accept)(const char *text));
+
+// The quality card (Original, MP3 320/256/192/128) for a settings page.
+typedef struct msrvui_quality msrvui_quality_t;
+msrvui_quality_t *msrvui_quality_card(lv_obj_t *container, int (*get)(void), void (*set)(int kbps));
+void msrvui_quality_refresh(msrvui_quality_t *q);
+
+// A code to enter elsewhere (Jellyfin Quick Connect, plex.tv/link), polled
+// every few seconds on a worker until `poll` says done or failed, for at most
+// five minutes. `poll` returns true when done; sets *failed to give up.
+// `finished(ok)` runs on the interface thread at the end, the screen having
+// gone back to `back`.
+void msrvui_code_open(const char *title_key, const char *note_key, const char *code, lv_obj_t *back,
+					  bool (*poll)(bool *failed), void (*finished)(bool ok));
+
+#endif

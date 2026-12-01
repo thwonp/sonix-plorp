@@ -672,6 +672,27 @@ int podcastrss_episodes(long long feed_id, podcast_episode_t *out, int max, int 
 	return n;
 }
 
+int podcastrss_episodes_uncached(long long feed_id, podcast_episode_t *out, int max) {
+	if (!out || max <= 0) {
+		return -1;
+	}
+	char url[PODCAST_FEED_URL_MAX];
+	if (!podcastrss_url_for(feed_id, url, sizeof(url))) {
+		podcast_set_last_error(tr("podcast_gone"));
+		return -1;
+	}
+	parsed_t fresh;
+	if (!fetch(url, &fresh)) {
+		return -1;
+	}
+	int n = fresh.count < max ? fresh.count : max;
+	if (n > 0) {
+		memcpy(out, fresh.episodes, sizeof(*out) * (size_t)n);
+	}
+	free(fresh.episodes);
+	return n;
+}
+
 bool podcastrss_feed(long long feed_id, podcast_feed_t *out) {
 	if (!out || !cache_hold(feed_id)) {
 		return false;

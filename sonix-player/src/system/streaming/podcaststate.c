@@ -720,8 +720,12 @@ static int select_many(const char *where, const char *text, const char *text_end
 	if (!cb || !db_path[0]) {
 		return 0;
 	}
-	char sql[300];
-	snprintf(sql, sizeof(sql), "SELECT %s,key FROM PODCAST_EPISODES WHERE %s", COLUMNS, where);
+	size_t sql_size = strlen(where) + 160;
+	char *sql = malloc(sql_size);
+	if (!sql) {
+		return 0;
+	}
+	snprintf(sql, sql_size, "SELECT %s,key FROM PODCAST_EPISODES WHERE %s", COLUMNS, where);
 	int n = 0;
 	pthread_mutex_lock(&db_lock);
 	sqlite3 *db = open_db();
@@ -733,7 +737,7 @@ static int select_many(const char *where, const char *text, const char *text_end
 				if (text_end) {
 					sqlite3_bind_text(stmt, 2, text_end, -1, SQLITE_STATIC);
 				}
-			} else {
+			} else if (sqlite3_bind_parameter_count(stmt) > 0) {
 				sqlite3_bind_int64(stmt, 1, (sqlite3_int64)number);
 			}
 			while (sqlite3_step(stmt) == SQLITE_ROW) {
@@ -758,6 +762,7 @@ static int select_many(const char *where, const char *text, const char *text_end
 		}
 	}
 	pthread_mutex_unlock(&db_lock);
+	free(sql);
 	return n;
 }
 
@@ -779,6 +784,32 @@ int podcaststate_for_feed(long long feed_id, podcaststate_cb_t cb, void *user) {
 		return 0;
 	}
 	return select_many("feed_id=?", NULL, NULL, feed_id, cb, user);
+}
+
+int podcaststate_for_episodes(const long long *ids, int count, podcaststate_cb_t cb, void *user) {
+	if (!ids || count <= 0) {
+		return 0;
+	}
+	// The ids are numbers, written into the statement: one query for the lot.
+	size_t size = 32 + (size_t)count * 22;
+	char *where = malloc(size);
+	if (!where) {
+		return 0;
+	}
+	size_t used = (size_t)snprintf(where, size, "episode_id IN (");
+	int written = 0;
+	for (int i = 0; i < count && used < size; i++) {
+		if (ids[i] > 0) {
+			used += (size_t)snprintf(where + used, size - used, "%s%lld", written++ ? "," : "", ids[i]);
+		}
+	}
+	int n = 0;
+	if (written > 0 && used < size) {
+		snprintf(where + used, size - used, ")");
+		n = select_many(where, NULL, NULL, 0, cb, user);
+	}
+	free(where);
+	return n;
 }
 
 int podcaststate_in_progress(podcaststate_t *out, int max) {

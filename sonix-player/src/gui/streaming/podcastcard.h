@@ -72,9 +72,12 @@ int podcastcard_count_for_title(const char *title);
 bool podcastcard_oldest_first(void);
 void podcastcard_set_oldest_first(bool on);
 
-// Plays an episode that is on the card, with the episodes after it in its
-// folder queued behind it, from where it was left. False when the file is not
-// there (an episode streamed into a cache that has since been emptied).
-bool podcastcard_play(const podcaststate_t *state);
+// The page of one of the lists across podcasts: podcastlist_t (podcastlists.h),
+// New, Up Next or Favourites.
+extern lv_obj_t *podcastcard_list_screen;
+void podcastcard_open_list(int list);
+
+// How many episodes New shows: those of followed podcasts not yet heard.
+int podcastcard_new_count(void);
 
 #endif /* PODCASTCARD_H */

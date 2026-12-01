@@ -5,6 +5,7 @@
 #include "src/gui/nowplaying/cover.h"
 #include "src/gui/shell/gui.h"
 #include "src/system/streaming/podcast.h"
+#include "src/system/streaming/podcastlists.h"
 #include "src/system/streaming/podcaststate.h"
 
 void podcastpage_init(gui_config_t *cfg);
@@ -59,19 +60,46 @@ bool podcastpage_feed_more(void);
 // or kept: what the player's star follows it with.
 void podcastpage_set_browsing(const podcast_feed_t *feed);
 
-// Plays episode `index` of the list, with the ones after it queued.
-void podcastpage_feed_play(int index);
-// Puts episode `index` after the one playing. False when it cannot.
-bool podcastpage_feed_play_next(int index);
 // Keeps episode `index` on the card, in the folder named after `feed_title`,
 // with the card that follows the download.
 void podcastpage_feed_download(int index, const char *feed_title);
 // The same for several episodes of the list, one after the other behind the
 // same card. Those already on the card are left out.
 void podcastpage_feed_download_many(const int *indices, int count, const char *feed_title);
-// An episode of the catalogue left halfway that is not in the list drawn:
-// its podcast's list is asked for, and it plays with the ones after it.
-void podcastpage_resume(const podcaststate_t *state);
+// Kept on the card: the same, for an episode of Up Next, New or Favourites.
+void podcastpage_download_entry(const podcastlist_entry_t *entry);
+
+// ---------------------------------------------------------------------------
+// Up Next (podcastlists.h), the podcast queue
+//
+// Every episode started from the section goes to the top of Up Next and plays,
+// with the rest of Up Next queued behind it for the side keys. When an episode
+// ends it leaves Up Next and the next one starts; with Up Next empty playback
+// stops there.
+// ---------------------------------------------------------------------------
+
+// An entry for an episode of the catalogue (its download, when it has one),
+// and for an episode known from where it was left.
+void podcastpage_entry_from_episode(const podcast_episode_t *episode, podcastlist_entry_t *out);
+void podcastpage_entry_from_state(const podcaststate_t *state, podcastlist_entry_t *out);
+
+// Puts the episode at the top of Up Next and plays it, from where it was left.
+void podcastpage_play_entry(const podcastlist_entry_t *entry);
+
+// "Play next": into Up Next right under the episode playing, or at its top.
+bool podcastpage_play_next_entry(const podcastlist_entry_t *entry);
+
+// The player's word that the podcast episode at `path` has ended on its own.
+// True when Up Next has taken charge -- the next entry is starting, or, with
+// `go_on` false or nothing left, playback stops there; false when the episode
+// has nothing to do with Up Next and the player's queue goes on as before.
+bool podcastpage_episode_finished(const char *path, bool go_on);
+
+// New: read again from the followed feeds, in the background, when the last
+// reading is half an hour old or the followed podcasts changed -- or now, with
+// `force`. Nothing without a network.
+void podcastpage_new_refresh(bool force);
+bool podcastpage_new_refreshing(void);
 
 // The cover at the head of a podcast's page, from its address.
 void podcastpage_hero_request(const char *url, int size);

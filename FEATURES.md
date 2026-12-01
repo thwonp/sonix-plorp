@@ -121,6 +121,9 @@ This is everything Sonix Player can do today, on both the **R1** and the **R3 Pr
   > One folder per podcast inside the `Podcast` folder. Title, date and cover are read from the tags.
 - **Continue listening** - every episode remembers where you stopped.
 - **Heard and to hear** - filter the episodes and mark them as heard or not. An episode counts as heard when you stop in its last 30 seconds, 1 minute or 2 minutes (you choose).
+- **New** - the 100 newest episodes you have not heard, across the podcasts you follow.
+- **Up Next** - the podcast queue. The episode you start goes on top; when it ends it leaves the list and the next one starts. Nothing left, playback stops. Move episodes up or down, or remove them.
+- **Favourite episodes** - star an episode from its menu. Episodes in Up Next say **Queued**; heard ones are dimmed.
 - **Play next**, delete downloaded episodes, newest or oldest first.
 - **Speed** and **stop at the end of the episode**.
 - **OPML** - import the podcasts you follow in another app, and export yours.

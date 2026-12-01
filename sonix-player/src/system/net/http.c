@@ -708,16 +708,22 @@ static bool get_once(const url_t *u, const http_req_t *req, char **out, size_t *
 
 	char request[4096];
 	int n = snprintf(request, sizeof(request),
-					 "%s %s HTTP/1.0\r\n"
+					 "%s %s HTTP/1.%d\r\n"
 					 "Host: %s\r\n"
 					 "User-Agent: " HTTP_USER_AGENT "\r\n"
-					 "Accept: */*\r\n"
+					 "%s"
 					 "Accept-Encoding: identity\r\n"
 					 "Connection: close\r\n"
 					 "%s"
 					 "%s"
 					 "\r\n",
-					 method, u->path, host_header, body_headers, extra_headers ? extra_headers : "");
+					 method, u->path, req->http11 ? 1 : 0, host_header,
+					 // The caller's own Accept replaces this one: two of them and a
+					 // server may well answer the first (Plex: XML instead of JSON).
+					 extra_headers && (strncasecmp(extra_headers, "Accept:", 7) == 0 || strcasestr(extra_headers, "\nAccept:"))
+						 ? ""
+						 : "Accept: */*\r\n",
+					 body_headers, extra_headers ? extra_headers : "");
 	// Compare the length against the buffer, not just against zero: snprintf
 	// truncates but returns what it would have written, so an over-long
 	// request would put bytes from past the end of the stack on the wire. It

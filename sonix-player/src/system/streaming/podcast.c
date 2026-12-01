@@ -283,6 +283,15 @@ int podcast_episodes(long long feed_id, podcast_episode_t *out, int max) {
 	return podcastrss_episodes(feed_id, out, max, &last_raw_count);
 }
 
+int podcast_newest_episodes(long long feed_id, podcast_episode_t *out, int max) {
+	if (feed_id <= 0 || !out || max <= 0 || !podcastrss_is_id(feed_id)) {
+		set_error(tr("podcast_gone"));
+		return -1;
+	}
+	rss_find(feed_id);
+	return podcastrss_episodes_uncached(feed_id, out, max);
+}
+
 bool podcast_feed(long long feed_id, podcast_feed_t *out) {
 	if (feed_id <= 0 || !out || !podcastrss_is_id(feed_id)) {
 		set_error(tr("podcast_gone"));
