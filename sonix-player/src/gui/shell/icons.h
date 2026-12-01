@@ -250,6 +250,8 @@ extern const lv_image_dsc_t icon_menu_tidal;
 extern const lv_image_dsc_t icon_menu_qobuz;
 extern const lv_image_dsc_t icon_menu_radio;
 extern const lv_image_dsc_t icon_menu_podcast;
+extern const lv_image_dsc_t icon_menu_jellyfin;
+extern const lv_image_dsc_t icon_menu_plex;
 extern const lv_image_dsc_t icon_menu_audiobooks;
 extern const lv_image_dsc_t icon_menu_audiobook_library;
 extern const lv_image_dsc_t icon_menu_audiobook_series;

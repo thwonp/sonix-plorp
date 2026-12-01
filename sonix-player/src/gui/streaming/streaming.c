@@ -4,20 +4,29 @@
 
 #include "src/gui/shell/gridpage.h"
 #include "src/gui/shell/icons.h"
+#include "src/gui/streaming/jellyfinsetup.h"
+#include "src/gui/streaming/msrvpage.h"
 #include "src/gui/streaming/podcastpage.h"
 #include "src/gui/streaming/qobuzpage.h"
 #include "src/gui/streaming/radiopage.h"
 #include "src/gui/shell/settingsrow.h"
 #include "src/gui/streaming/tidalpage.h"
+#include "src/system/streaming/jellyfin.h"
 
 lv_obj_t *streaming_screen;
+
+// The media-server tiles all open the one msrvpage, each with its own server.
+static void open_jellyfin(void) { msrvpage_open(&jellyfin_ops, jellyfinsetup_open); }
 
 void streaming_init(gui_config_t *cfg) {
 	qobuzpage_init(cfg);
 	tidalpage_init(cfg);
 	podcastpage_init(cfg);
+	msrvpage_init(cfg);
+	jellyfinsetup_init(cfg, msrvpage_source_changed);
 
 	const grid_entry_t entries[] = {
+		{"jellyfin", &icon_menu_jellyfin, NULL, open_jellyfin},
 		{"radio", &icon_menu_radio, &radiopage_screen, NULL},
 		{"podcasts", &icon_menu_podcast, &podcast_screen, NULL},
 	};

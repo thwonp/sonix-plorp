@@ -11,6 +11,7 @@
 #include "src/system/core/logging.h"
 #include "src/system/bluetooth/btlog.h"
 #include "src/system/streaming/qobuzcache.h"
+#include "src/system/streaming/msrvcache.h"
 #include "src/system/streaming/podcastcache.h"
 #include "src/system/streaming/tidalcache.h"
 #include "src/system/remote/dlna.h"
@@ -175,6 +176,7 @@ void factoryreset_run(void) {
 	// must not leave streamed tracks behind.
 	qobuzcache_clear_on_exit();
 	tidalcache_clear_on_exit();
+	msrvcache_clear_on_exit();
 	podcastcache_clear_on_exit();
 	dlna_clear_on_exit();
 
@@ -246,6 +248,7 @@ static const char *const KEEP[] = {
 	"ebook_config.ini",
 	"ebook_config.ini.tmp",
 	"tidal_session.ini",
+	"jellyfin_session.ini",
 	"lastfm.session",
 	"listenbrainz.session",
 };
