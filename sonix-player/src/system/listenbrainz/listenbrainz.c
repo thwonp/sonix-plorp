@@ -22,7 +22,7 @@
 
 #define API_URL "https://api.listenbrainz.org/1/submit-listens"
 #define VALIDATE_URL "https://api.listenbrainz.org/1/validate-token"
-#define CLIENT_NAME "Sonix Player"
+#define CLIENT_NAME "Sonix Plorp"
 #define API_TIMEOUT_SECS 15
 #define BODY_LIMIT (64 * 1024)
 
