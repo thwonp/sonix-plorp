@@ -71,6 +71,7 @@
 #include "src/system/core/utils.h"
 #include "src/system/net/webcgi.h"
 #include "src/system/net/wifi.h"
+#include "src/system/net/tailscale.h"
 
 
 static volatile sig_atomic_t running = 1;
@@ -2207,6 +2208,9 @@ int main(int argc, char **argv) {
 	// and returns at once; if a switch was on, the bring-up happens on that
 	// worker while the interface carries on drawing.
 	wifi_init();
+	// Tailscale rides on Wi-Fi: its worker starts the daemon if the switch was
+	// left on, and the daemon waits for the network by itself.
+	tailscale_init();
 	// Before the radio, so a bring-up that fails is in the Bluetooth log from
 	// its first line.
 	btlog_init();

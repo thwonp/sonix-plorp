@@ -2,6 +2,7 @@
 
 #include "http.h"
 
+#include "src/system/net/tailscale.h"
 #include "src/system/net/tls.h"
 #include "src/system/core/lang.h"
 
@@ -191,7 +192,7 @@ static void dns_follow_resolv_conf(void) {
 // A socket with both directions bounded by `timeout_secs`. The receive timeout
 // is what keeps a station that goes quiet from holding the radio thread: the
 // read comes back EAGAIN and the caller can give up.
-static int connect_to(const char *host, int port, int timeout_secs) {
+static int connect_direct(const char *host, int port, int timeout_secs) {
 	char service[16];
 	snprintf(service, sizeof(service), "%d", port);
 
@@ -236,6 +237,57 @@ static int connect_to(const char *host, int port, int timeout_secs) {
 		set_last_error(tr("http_connect_failed"), host, port);
 	}
 	return fd;
+}
+
+// A tailnet host, while Tailscale is on: there is no route to it from this
+// device (userspace networking), so the connection is a CONNECT tunnel through
+// tailscaled's proxy. The proxy resolves MagicDNS names itself. What comes back
+// is a plain socket to the server, and TLS, when the URL wants it, goes on top
+// exactly as on a direct connection.
+static int connect_tunnel(const char *proxy_host, int proxy_port, const char *host, int port, int timeout_secs) {
+	int fd = connect_direct(proxy_host, proxy_port, timeout_secs);
+	if (fd < 0) {
+		return -1;
+	}
+	char req[600];
+	int n = snprintf(req, sizeof(req), "CONNECT %s:%d HTTP/1.1\r\nHost: %s:%d\r\n\r\n", host, port, host, port);
+	if (n <= 0 || n >= (int)sizeof(req) || send(fd, req, (size_t)n, MSG_NOSIGNAL) != n) {
+		close(fd);
+		set_last_error(tr("http_connect_failed"), host, port);
+		return -1;
+	}
+	// The reply is headers only; nothing follows them until the client
+	// speaks, so reading a byte at a time cannot swallow the server's data.
+	char resp[512];
+	size_t len = 0;
+	while (len < sizeof(resp) - 1) {
+		ssize_t r = recv(fd, resp + len, 1, 0);
+		if (r <= 0) {
+			break;
+		}
+		len++;
+		if (len >= 4 && memcmp(resp + len - 4, "\r\n\r\n", 4) == 0) {
+			break;
+		}
+	}
+	resp[len] = '\0';
+	int code = 0;
+	if (sscanf(resp, "HTTP/%*d.%*d %d", &code) != 1 || code != 200) {
+		fprintf(stderr, "http: tailnet tunnel to %s:%d refused (%d)\n", host, port, code);
+		close(fd);
+		set_last_error(tr("http_connect_failed"), host, port);
+		return -1;
+	}
+	return fd;
+}
+
+static int connect_to(const char *host, int port, int timeout_secs) {
+	char proxy_host[64];
+	int proxy_port;
+	if (tailscale_route(host, proxy_host, sizeof(proxy_host), &proxy_port)) {
+		return connect_tunnel(proxy_host, proxy_port, host, port, timeout_secs);
+	}
+	return connect_direct(host, port, timeout_secs);
 }
 
 // ---------------------------------------------------------------------------

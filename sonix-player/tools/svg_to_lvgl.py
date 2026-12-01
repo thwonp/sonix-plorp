@@ -427,6 +427,7 @@ COLOR_ICONS = [
     ("wifi-transfer.png", "menu_wifi_transfer", SECTION_ICON_SIZE),
     ("sonixlink.png", "menu_sonixlink", SECTION_ICON_SIZE),
     ("dlna.png", "menu_dlna", SECTION_ICON_SIZE),
+    ("tailscale.png", "menu_tailscale", SECTION_ICON_SIZE),
     # The Streaming section's own grid.
     ("tidal.png", "menu_tidal", SECTION_ICON_SIZE),
     ("qobuz.png", "menu_qobuz", SECTION_ICON_SIZE),

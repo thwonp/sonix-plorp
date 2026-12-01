@@ -245,6 +245,7 @@ extern const lv_image_dsc_t icon_menu_airplay;
 extern const lv_image_dsc_t icon_menu_wifi_transfer;
 extern const lv_image_dsc_t icon_menu_sonixlink;
 extern const lv_image_dsc_t icon_menu_dlna;
+extern const lv_image_dsc_t icon_menu_tailscale;
 extern const lv_image_dsc_t icon_menu_tidal;
 extern const lv_image_dsc_t icon_menu_qobuz;
 extern const lv_image_dsc_t icon_menu_radio;

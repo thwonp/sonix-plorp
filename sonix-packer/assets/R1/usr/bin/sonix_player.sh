@@ -23,6 +23,11 @@ if [ -f /usr/data/copy-from-sd0 ] &&
    mount /dev/mmcblk0p1 /mnt/sd_0 &&
    [ -f /mnt/sd_0/sonix_player ] &&
    cp /mnt/sd_0/sonix_player /tmp/sonix_player &&
+   # A dev build usually brings new strings too: a sonix_language folder next
+   # to it replaces the installed language files for this boot.
+   { [ ! -d /mnt/sd_0/sonix_language ] ||
+     { cp -r /mnt/sd_0/sonix_language /tmp/sonix_language &&
+       mount --bind /tmp/sonix_language /usr/resource/sonix/language; }; } &&
    umount /mnt/sd_0; then
 
     # start the player copied from from sd0
