@@ -113,4 +113,36 @@ unsigned podcaststate_revision(void);
 int podcaststate_margin(void);
 void podcaststate_set_margin(int seconds);
 
+// The speed an episode was last played at, in thousandths; 0 when it was never
+// changed on it, and it plays at the podcast speed. Kept in its row.
+int podcaststate_speed(const char *path);
+void podcaststate_set_speed(const char *path, int permille);
+
+// Where an episode starts next time: `seconds`, not heard. What going back to
+// a moment of the Timeline does.
+void podcaststate_set_position(const podcaststate_t *episode, double seconds);
+
+// The Timeline: the plays, pauses and Up Next hand-overs of this player, the
+// last 200, in podcast.db (PODCAST_TIMELINE). Written by the state's own
+// thread.
+typedef enum {
+	PODCASTTIMELINE_PLAY = 0,
+	PODCASTTIMELINE_PAUSE = 1,
+	PODCASTTIMELINE_UPNEXT = 2, // an episode ended and Up Next started this one
+} podcasttimeline_kind_t;
+
+typedef struct {
+	podcasttimeline_kind_t kind;
+	long long at;			// unix time; 0 when the clock was not set
+	podcaststate_t episode; // the episode, its `position` the second it happened at
+} podcasttimeline_t;
+
+void podcaststate_timeline_add(podcasttimeline_kind_t kind, const char *path, double seconds);
+// The same for an episode known by its record rather than a file: the one Up
+// Next hands over to, before it has one.
+void podcaststate_timeline_add_episode(podcasttimeline_kind_t kind, const podcaststate_t *episode);
+
+// The newest first. Returns how many were put in `out`.
+int podcaststate_timeline(podcasttimeline_t *out, int max);
+
 #endif /* PODCASTSTATE_H */

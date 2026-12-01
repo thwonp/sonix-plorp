@@ -102,6 +102,19 @@ static sqlite3 *open_db(void) {
 	return conn;
 }
 
+// An integer column the table did not always have.
+static void add_column(sqlite3 *db, const char *name) {
+	char sql[128];
+	snprintf(sql, sizeof(sql), "SELECT %s FROM PODCAST_EPISODES LIMIT 0", name);
+	sqlite3_stmt *probe = NULL;
+	if (sqlite3_prepare_v2(db, sql, -1, &probe, NULL) == SQLITE_OK) {
+		sqlite3_finalize(probe);
+		return;
+	}
+	snprintf(sql, sizeof(sql), "ALTER TABLE PODCAST_EPISODES ADD COLUMN %s INTEGER DEFAULT 0", name);
+	exec(db, sql);
+}
+
 // Called with db_lock held.
 static sqlite3 *connect_db(void) {
 	sqlite3 *db = NULL;
@@ -118,15 +131,15 @@ static sqlite3 *connect_db(void) {
 			 "key TEXT PRIMARY KEY, path TEXT, title TEXT, show TEXT, image TEXT,"
 			 "feed_id INTEGER DEFAULT 0, episode_id INTEGER DEFAULT 0,"
 			 "position REAL DEFAULT 0, duration REAL DEFAULT 0, played INTEGER DEFAULT 0,"
-			 "touched INTEGER DEFAULT 0, heard_at INTEGER DEFAULT 0)");
-	// When it was heard, for Auto-Delete's day: added to databases made
-	// before it.
-	sqlite3_stmt *probe = NULL;
-	if (sqlite3_prepare_v2(db, "SELECT heard_at FROM PODCAST_EPISODES LIMIT 0", -1, &probe, NULL) == SQLITE_OK) {
-		sqlite3_finalize(probe);
-	} else {
-		exec(db, "ALTER TABLE PODCAST_EPISODES ADD COLUMN heard_at INTEGER DEFAULT 0");
-	}
+			 "touched INTEGER DEFAULT 0, heard_at INTEGER DEFAULT 0, speed INTEGER DEFAULT 0)");
+	// When it was heard, for Auto-Delete's day, and the speed it was last
+	// played at: added to databases made before them.
+	add_column(db, "heard_at");
+	add_column(db, "speed");
+	// The Timeline: the plays and pauses of this player, the newest last.
+	exec(db, "CREATE TABLE IF NOT EXISTS PODCAST_TIMELINE(id INTEGER PRIMARY KEY AUTOINCREMENT, kind INTEGER,"
+			 "at INTEGER DEFAULT 0, position REAL DEFAULT 0, path TEXT, title TEXT, show TEXT, image TEXT,"
+			 "feed_id INTEGER DEFAULT 0, episode_id INTEGER DEFAULT 0)");
 	exec(db, "CREATE INDEX IF NOT EXISTS PODCAST_EPISODES_PATH ON PODCAST_EPISODES(path)");
 	exec(db, "CREATE INDEX IF NOT EXISTS PODCAST_EPISODES_FEED ON PODCAST_EPISODES(feed_id)");
 	exec(db, "CREATE INDEX IF NOT EXISTS PODCAST_EPISODES_TOUCHED ON PODCAST_EPISODES(touched)");
@@ -281,22 +294,52 @@ static bool writer_has;
 static char writer_key[600];
 static podcaststate_t writer_record;
 
+// Timeline entries waiting for the writer: a pause is a tap, and the card is
+// not written on the GUI thread for it. A few at most; past that the oldest
+// waiting one is dropped.
+#define TIMELINE_PENDING 8
+static podcasttimeline_t timeline_pending[TIMELINE_PENDING];
+static int timeline_pending_count;
+
+static void timeline_write(const podcasttimeline_t *entries, int count);
+
 static void *writer_main(void *arg) {
 	(void)arg;
 	thread_be_background("podcast state");
+	static podcasttimeline_t timeline[TIMELINE_PENDING];
 	for (;;) {
 		pthread_mutex_lock(&writer_lock);
-		while (!writer_has) {
+		while (!writer_has && timeline_pending_count == 0) {
 			pthread_cond_wait(&writer_wake, &writer_lock);
 		}
+		bool has = writer_has;
 		char key[sizeof(writer_key)];
 		podcaststate_t record = writer_record;
 		snprintf(key, sizeof(key), "%s", writer_key);
 		writer_has = false;
+		int entries = timeline_pending_count;
+		memcpy(timeline, timeline_pending, sizeof(timeline[0]) * (size_t)entries);
+		timeline_pending_count = 0;
 		pthread_mutex_unlock(&writer_lock);
-		write_now(key, &record);
+		if (has) {
+			write_now(key, &record);
+		}
+		if (entries > 0) {
+			timeline_write(timeline, entries);
+		}
 	}
 	return NULL;
+}
+
+// Called with writer_lock held.
+static void writer_start_locked(void) {
+	if (!writer_started) {
+		pthread_t thread;
+		if (pthread_create(&thread, NULL, writer_main, NULL) == 0) {
+			pthread_detach(thread);
+			writer_started = true;
+		}
+	}
 }
 
 static void writer_post(const char *key, const podcaststate_t *s) {
@@ -937,6 +980,233 @@ void podcaststate_set_played_episode(const podcast_episode_t *episode, const cha
 	pthread_mutex_lock(&current_lock);
 	if (current_valid && strcmp(current_key, key) == 0) {
 		current.played = s.played;
+		current.position = s.position;
+		current_dirty = false;
+	}
+	pthread_mutex_unlock(&current_lock);
+	writer_drain();
+	write_now(key, &s);
+}
+
+// ---------------------------------------------------------------------------
+// the speed of each episode
+// ---------------------------------------------------------------------------
+
+int podcaststate_speed(const char *path) {
+	if (!path || !path[0] || !db_path[0]) {
+		return 0;
+	}
+	char key[600];
+	if (!key_for(path, podcastcache_episode_id(path), key, sizeof(key))) {
+		return 0;
+	}
+	int speed = 0;
+	pthread_mutex_lock(&db_lock);
+	sqlite3 *db = open_db();
+	sqlite3_stmt *stmt = NULL;
+	if (db && sqlite3_prepare_v2(db, "SELECT speed FROM PODCAST_EPISODES WHERE key=?", -1, &stmt, NULL) == SQLITE_OK) {
+		sqlite3_bind_text(stmt, 1, key, -1, SQLITE_STATIC);
+		if (sqlite3_step(stmt) == SQLITE_ROW) {
+			speed = sqlite3_column_int(stmt, 0);
+		}
+		sqlite3_finalize(stmt);
+	}
+	pthread_mutex_unlock(&db_lock);
+	return speed;
+}
+
+void podcaststate_set_speed(const char *path, int permille) {
+	if (!path || !path[0] || !db_path[0]) {
+		return;
+	}
+	char key[600];
+	if (!key_for(path, podcastcache_episode_id(path), key, sizeof(key))) {
+		return;
+	}
+	// A row first, for an episode changed in its first seconds: the speed is
+	// a column of it.
+	podcaststate_t s;
+	if (!get_by_key(key, &s)) {
+		memset(&s, 0, sizeof(s));
+		describe(path, &s);
+		writer_drain();
+		write_now(key, &s);
+	}
+	pthread_mutex_lock(&db_lock);
+	sqlite3 *db = open_db();
+	sqlite3_stmt *stmt = NULL;
+	if (db && sqlite3_prepare_v2(db, "UPDATE PODCAST_EPISODES SET speed=? WHERE key=?", -1, &stmt, NULL) == SQLITE_OK) {
+		sqlite3_bind_int(stmt, 1, permille);
+		sqlite3_bind_text(stmt, 2, key, -1, SQLITE_STATIC);
+		sqlite3_step(stmt);
+		sqlite3_finalize(stmt);
+	}
+	pthread_mutex_unlock(&db_lock);
+}
+
+// ---------------------------------------------------------------------------
+// the Timeline
+// ---------------------------------------------------------------------------
+
+#define TIMELINE_KEEP 200
+
+// On the writer.
+static void timeline_write(const podcasttimeline_t *entries, int count) {
+	pthread_mutex_lock(&db_lock);
+	sqlite3 *db = open_db();
+	if (db) {
+		exec(db, "BEGIN");
+		sqlite3_stmt *stmt = NULL;
+		if (sqlite3_prepare_v2(db,
+							   "INSERT INTO PODCAST_TIMELINE(kind,at,position,path,title,show,image,feed_id,episode_id)"
+							   " VALUES(?,?,?,?,?,?,?,?,?)",
+							   -1, &stmt, NULL) == SQLITE_OK) {
+			for (int i = 0; i < count; i++) {
+				const podcasttimeline_t *t = &entries[i];
+				const podcaststate_t *e = &t->episode;
+				sqlite3_bind_int(stmt, 1, (int)t->kind);
+				sqlite3_bind_int64(stmt, 2, (sqlite3_int64)t->at);
+				sqlite3_bind_double(stmt, 3, e->position);
+				sqlite3_bind_text(stmt, 4, e->path[0] ? relative(e->path) : "", -1, SQLITE_STATIC);
+				sqlite3_bind_text(stmt, 5, e->title, -1, SQLITE_STATIC);
+				sqlite3_bind_text(stmt, 6, e->show, -1, SQLITE_STATIC);
+				sqlite3_bind_text(stmt, 7, e->image, -1, SQLITE_STATIC);
+				sqlite3_bind_int64(stmt, 8, (sqlite3_int64)e->feed_id);
+				sqlite3_bind_int64(stmt, 9, (sqlite3_int64)e->episode_id);
+				sqlite3_step(stmt);
+				sqlite3_reset(stmt);
+			}
+			sqlite3_finalize(stmt);
+		}
+		char trim[160];
+		snprintf(trim, sizeof(trim),
+				 "DELETE FROM PODCAST_TIMELINE WHERE id <= (SELECT MAX(id) FROM PODCAST_TIMELINE) - %d", TIMELINE_KEEP);
+		exec(db, trim);
+		exec(db, "COMMIT");
+	}
+	pthread_mutex_unlock(&db_lock);
+}
+
+static void timeline_post(const podcasttimeline_t *entry);
+
+void podcaststate_timeline_add(podcasttimeline_kind_t kind, const char *path, double seconds) {
+	if (!path || !path[0] || !db_path[0]) {
+		return;
+	}
+	podcasttimeline_t t;
+	memset(&t, 0, sizeof(t));
+	t.kind = kind;
+	t.at = wall_clock();
+	// What is known of it: the episode playing answers from memory.
+	pthread_mutex_lock(&current_lock);
+	bool known = current_valid && strcmp(current.path, path) == 0;
+	if (known) {
+		t.episode = current;
+	}
+	pthread_mutex_unlock(&current_lock);
+	if (!known) {
+		describe(path, &t.episode);
+	}
+	snprintf(t.episode.path, sizeof(t.episode.path), "%s", path);
+	t.episode.position = seconds > 0 ? seconds : 0;
+	timeline_post(&t);
+}
+
+void podcaststate_timeline_add_episode(podcasttimeline_kind_t kind, const podcaststate_t *episode) {
+	if (!episode || !db_path[0]) {
+		return;
+	}
+	podcasttimeline_t t;
+	memset(&t, 0, sizeof(t));
+	t.kind = kind;
+	t.at = wall_clock();
+	t.episode = *episode;
+	timeline_post(&t);
+}
+
+static void timeline_post(const podcasttimeline_t *entry) {
+	podcasttimeline_t t = *entry;
+	podcasttimeline_kind_t kind = t.kind;
+	const char *path = t.episode.path;
+	pthread_mutex_lock(&writer_lock);
+	static podcasttimeline_kind_t last_kind;
+	static long long last_id;
+	static char last_path[512];
+	// The play of an episode Up Next has just handed over to is that same
+	// moment, already written down.
+	bool same_episode =
+		(t.episode.episode_id > 0 && t.episode.episode_id == last_id) || (path[0] && strcmp(last_path, path) == 0);
+	bool repeat = kind == PODCASTTIMELINE_PLAY && last_kind == PODCASTTIMELINE_UPNEXT && same_episode;
+	last_kind = kind;
+	last_id = t.episode.episode_id;
+	snprintf(last_path, sizeof(last_path), "%s", path);
+	if (!repeat) {
+		if (timeline_pending_count == TIMELINE_PENDING) {
+			memmove(&timeline_pending[0], &timeline_pending[1], sizeof(timeline_pending[0]) * (TIMELINE_PENDING - 1));
+			timeline_pending_count--;
+		}
+		timeline_pending[timeline_pending_count++] = t;
+		writer_start_locked();
+		pthread_cond_signal(&writer_wake);
+	}
+	pthread_mutex_unlock(&writer_lock);
+}
+
+int podcaststate_timeline(podcasttimeline_t *out, int max) {
+	if (!out || max <= 0 || !db_path[0]) {
+		return 0;
+	}
+	int n = 0;
+	pthread_mutex_lock(&db_lock);
+	sqlite3 *db = open_db();
+	sqlite3_stmt *stmt = NULL;
+	if (db && sqlite3_prepare_v2(db,
+								 "SELECT kind,at,position,path,title,show,image,feed_id,episode_id FROM PODCAST_TIMELINE"
+								 " ORDER BY id DESC LIMIT ?",
+								 -1, &stmt, NULL) == SQLITE_OK) {
+		sqlite3_bind_int(stmt, 1, max);
+		while (n < max && sqlite3_step(stmt) == SQLITE_ROW) {
+			podcasttimeline_t *t = &out[n++];
+			memset(t, 0, sizeof(*t));
+			t->kind = (podcasttimeline_kind_t)sqlite3_column_int(stmt, 0);
+			t->at = (long long)sqlite3_column_int64(stmt, 1);
+			t->episode.position = sqlite3_column_double(stmt, 2);
+			absolute((const char *)sqlite3_column_text(stmt, 3), t->episode.path, sizeof(t->episode.path));
+			const char *title = (const char *)sqlite3_column_text(stmt, 4);
+			const char *show = (const char *)sqlite3_column_text(stmt, 5);
+			const char *image = (const char *)sqlite3_column_text(stmt, 6);
+			snprintf(t->episode.title, sizeof(t->episode.title), "%s", title ? title : "");
+			snprintf(t->episode.show, sizeof(t->episode.show), "%s", show ? show : "");
+			snprintf(t->episode.image, sizeof(t->episode.image), "%s", image ? image : "");
+			t->episode.feed_id = (long long)sqlite3_column_int64(stmt, 7);
+			t->episode.episode_id = (long long)sqlite3_column_int64(stmt, 8);
+		}
+		sqlite3_finalize(stmt);
+	}
+	pthread_mutex_unlock(&db_lock);
+	return n;
+}
+
+void podcaststate_set_position(const podcaststate_t *episode, double seconds) {
+	if (!episode || !db_path[0]) {
+		return;
+	}
+	char key[600];
+	if (!key_for(episode->path, episode->episode_id, key, sizeof(key))) {
+		return;
+	}
+	podcaststate_t s;
+	if (!get_by_key(key, &s)) {
+		s = *episode;
+	}
+	if (episode->path[0] && !s.path[0]) {
+		snprintf(s.path, sizeof(s.path), "%s", episode->path);
+	}
+	s.position = seconds > 0 ? seconds : 0;
+	s.played = false;
+	pthread_mutex_lock(&current_lock);
+	if (current_valid && strcmp(current_key, key) == 0) {
+		current.played = false;
 		current.position = s.position;
 		current_dirty = false;
 	}

@@ -168,4 +168,12 @@ typedef enum {
 podcast_autodelete_t podcast_autodelete(void);
 void podcast_set_autodelete(podcast_autodelete_t mode);
 
+// Auto Rewind: an episode resumed after a pause starts a little back, the
+// longer the pause the further -- 3 s after ten seconds, 10 s after a minute,
+// 20 s after five, 30 s after half an hour. [podcast] auto_rewind, on unless
+// switched off.
+bool podcast_auto_rewind(void);
+void podcast_set_auto_rewind(bool on);
+double podcast_rewind_for(double paused_secs);
+
 #endif /* PODCAST_H */

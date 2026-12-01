@@ -524,6 +524,10 @@ static void apply_audiobook_mode(bool book, bool podcast) {
 	if (audiobook_mode_valid && book == audiobook_mode && podcast == podcast_mode &&
 		chapters == audiobook_has_chapters && back == audiobook_skip_shown_back &&
 		forward == audiobook_skip_shown_forward) {
+		// One episode after another: each may have a speed of its own.
+		if (podcast) {
+			update_speed_button();
+		}
 		return;
 	}
 	audiobook_mode = book;
@@ -3998,8 +4002,10 @@ static void update_format_label(const device_state_t *state) {
 // books'.
 static bool speed_is_podcast(void) { return podcast_mode && !audiobook_mode; }
 
+// An episode plays at its own speed when it was given one (podcaststate.h):
+// what the engine was set to at the track change says which.
 static int speed_current_permille(void) {
-	return speed_is_podcast() ? podcast_speed_permille() : audiobook_speed_permille();
+	return speed_is_podcast() ? (int)(audio_get_speed() * 1000.0 + 0.5) : audiobook_speed_permille();
 }
 
 // The gauge wears the accent colour whenever the book or episode is not at
@@ -4017,8 +4023,14 @@ static void update_speed_button(void) {
 static void speed_pick(void *user) {
 	int permille = (int)(intptr_t)user;
 	if (speed_is_podcast()) {
+		// Kept for this episode, and the speed the next new one starts at.
 		podcast_set_speed_permille(permille);
 		permille = podcast_speed_permille();
+		device_state_t state;
+		device_state_get(&state);
+		if (podcastcache_is_episode(state.current_file)) {
+			podcaststate_set_speed(state.current_file, permille);
+		}
 	} else {
 		audiobook_set_speed_permille(permille);
 		permille = audiobook_speed_permille();
@@ -4261,6 +4273,17 @@ static void update_progress(void) {
 		episode_last_status = state.status;
 		podcaststate_note(state.current_file, state.progress_current_secs, state.progress_total_secs,
 						  episode_changed);
+		// The Timeline: an episode starting or resuming, and pausing.
+		static char timeline_file[512];
+		bool other_file = strcmp(timeline_file, state.current_file) != 0;
+		if (state.status == AUDIO_STATUS_PLAYING && (episode_changed || other_file)) {
+			podcaststate_timeline_add(PODCASTTIMELINE_PLAY, state.current_file, state.progress_current_secs);
+		} else if (state.status == AUDIO_STATUS_PAUSED && episode_changed && !other_file) {
+			podcaststate_timeline_add(PODCASTTIMELINE_PAUSE, state.current_file, state.progress_current_secs);
+		}
+		if (state.status == AUDIO_STATUS_PLAYING) {
+			snprintf(timeline_file, sizeof(timeline_file), "%s", state.current_file);
+		}
 	}
 
 	// "Remember track". The decision, and the writing, live in device_state.c:

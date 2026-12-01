@@ -2845,6 +2845,19 @@ bool podcastpage_episode_finished(const char *path, bool go_on) {
 		bool here = entry_local(&entry, local, sizeof(local));
 		if (here || (reachable && entry.episode.id > 0)) {
 			fprintf(stderr, "podcast: episode ended, Up Next goes on with '%s'\n", entry.episode.title);
+			// On the Timeline, as the hand-over it is, from where it will start.
+			podcaststate_t moment;
+			memset(&moment, 0, sizeof(moment));
+			if (!podcaststate_get_episode(entry.episode.id, &moment) || moment.played) {
+				moment.position = 0;
+			}
+			moment.episode_id = entry.episode.id;
+			moment.feed_id = entry.episode.feed_id;
+			snprintf(moment.path, sizeof(moment.path), "%s", here ? local : entry.path);
+			snprintf(moment.title, sizeof(moment.title), "%s", entry.episode.title);
+			snprintf(moment.show, sizeof(moment.show), "%s", entry.episode.feed_title);
+			snprintf(moment.image, sizeof(moment.image), "%s", entry.episode.image);
+			podcaststate_timeline_add_episode(PODCASTTIMELINE_UPNEXT, &moment);
 			upnext_run(i, true, !here);
 			return true;
 		}
@@ -4257,6 +4270,7 @@ static void build_controls_page(gui_config_t *cfg) {
 
 static lv_obj_t *stop_episode_switch;
 static lv_obj_t *offline_switch;
+static lv_obj_t *auto_rewind_switch;
 static lv_obj_t *downloads_value;
 static lv_obj_t *autodelete_pill[3];
 static settingsrow_duration_t sleep_row;
@@ -4265,6 +4279,13 @@ static lv_obj_t *margin_pill[3];
 static const int MARGIN_VALUES[3] = {30, 60, 120};
 
 static void refresh_settings_rows(void) {
+	if (auto_rewind_switch) {
+		if (podcast_auto_rewind()) {
+			lv_obj_add_state(auto_rewind_switch, LV_STATE_CHECKED);
+		} else {
+			lv_obj_remove_state(auto_rewind_switch, LV_STATE_CHECKED);
+		}
+	}
 	if (offline_switch) {
 		if (podcast_offline_mode()) {
 			lv_obj_add_state(offline_switch, LV_STATE_CHECKED);
@@ -4368,6 +4389,170 @@ static void autodelete_cb(lv_event_t *e) {
 	refresh_settings_rows();
 }
 
+static void auto_rewind_cb(lv_event_t *e) {
+	podcast_set_auto_rewind(lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED));
+}
+
+// ---------------------------------------------------------------------------
+// the Timeline: plays, pauses and hand-overs, newest first; a tap goes back
+// to that moment
+// ---------------------------------------------------------------------------
+
+// Shown: the newest of the two hundred kept. A row is a card with two lines,
+// built when the page opens -- a hundred of them is as far as that stays
+// quick to scroll here.
+#define TIMELINE_SHOWN 100
+
+static lv_obj_t *timeline_screen;
+static lv_obj_t *timeline_list;
+static podcasttimeline_t *timeline_entries; // while the page is open
+static int timeline_count;
+
+static void timeline_when(long long at, char *out, size_t size) {
+	out[0] = '\0';
+	if (at <= 0) {
+		return;
+	}
+	time_t when = (time_t)at;
+	time_t now = time(NULL);
+	struct tm tw, tn;
+	if (!localtime_r(&when, &tw) || !localtime_r(&now, &tn)) {
+		return;
+	}
+	if (tw.tm_year == tn.tm_year && tw.tm_yday == tn.tm_yday) {
+		snprintf(out, size, "%02d:%02d", tw.tm_hour, tw.tm_min);
+	} else {
+		static const char *const MONTHS[12] = {"podcast_january", "podcast_february", "podcast_march",
+											   "podcast_april",	  "podcast_may",	  "podcast_june",
+											   "podcast_july",	  "podcast_august",	  "podcast_september",
+											   "podcast_october", "podcast_november", "podcast_december"};
+		snprintf(out, size, "%d %s, %02d:%02d", tw.tm_mday, tr(MONTHS[tw.tm_mon % 12]), tw.tm_hour, tw.tm_min);
+	}
+}
+
+// h:mm:ss or m:ss, the way the player's clock reads.
+static void timeline_position(double seconds, char *out, size_t size) {
+	int s = seconds > 0 ? (int)seconds : 0;
+	if (s >= 3600) {
+		snprintf(out, size, "%d:%02d:%02d", s / 3600, (s / 60) % 60, s % 60);
+	} else {
+		snprintf(out, size, "%d:%02d", s / 60, s % 60);
+	}
+}
+
+static void timeline_row_cb(lv_event_t *e) {
+	if (switcher_back_drag_active() || player_sheet_drag_active()) {
+		return;
+	}
+	int index = (int)(intptr_t)lv_event_get_user_data(e);
+	if (!timeline_entries || index < 0 || index >= timeline_count) {
+		return;
+	}
+	const podcaststate_t *ep = &timeline_entries[index].episode;
+	double at = ep->position;
+	// The episode in the player: there, at once.
+	static device_state_t now;
+	device_state_get(&now);
+	bool loaded = !now.live && now.status != AUDIO_STATUS_STOPPED && podcastcache_is_episode(now.current_file) &&
+				  ((ep->path[0] && strcmp(ep->path, now.current_file) == 0) ||
+				   (ep->episode_id > 0 && podcastcache_episode_id(now.current_file) == ep->episode_id));
+	if (loaded) {
+		device_state_seek(at);
+		if (now.status != AUDIO_STATUS_PLAYING) {
+			player_key_play_pause();
+		}
+		player_refresh_now_playing();
+		switch_screen(player_screen);
+		return;
+	}
+	// Anything else starts where the Timeline says, through Up Next.
+	podcaststate_set_position(ep, at);
+	podcastlist_entry_t entry;
+	podcastpage_entry_from_state(ep, &entry);
+	podcastpage_play_entry(&entry);
+}
+
+static void timeline_loaded_cb(lv_event_t *e) {
+	(void)e;
+	lv_obj_clean(timeline_list);
+	if (!timeline_entries) {
+		timeline_entries = malloc(sizeof(*timeline_entries) * TIMELINE_SHOWN);
+	}
+	timeline_count = timeline_entries ? podcaststate_timeline(timeline_entries, TIMELINE_SHOWN) : 0;
+	if (timeline_count == 0) {
+		lv_obj_t *empty = lv_label_create(timeline_list);
+		lv_label_set_text(empty, tr("podcast_timeline_empty"));
+		lv_label_set_long_mode(empty, LV_LABEL_LONG_WRAP);
+		lv_obj_set_width(empty, lv_pct(100));
+		lv_obj_set_style_text_align(empty, LV_TEXT_ALIGN_CENTER, 0);
+		lv_obj_add_style(empty, &theme_style_text_dim, 0);
+		lv_obj_set_style_text_font(empty, &font_ui_22, 0);
+		return;
+	}
+	for (int i = 0; i < timeline_count; i++) {
+		const podcasttimeline_t *t = &timeline_entries[i];
+		lv_obj_t *row = lv_btn_create(timeline_list);
+		lv_obj_set_size(row, lv_pct(100), LV_SIZE_CONTENT);
+		lv_obj_add_style(row, &theme_style_card, 0);
+		lv_obj_add_style(row, &theme_style_card_pressed, LV_STATE_PRESSED);
+		lv_obj_set_style_radius(row, 12, 0);
+		lv_obj_set_style_border_width(row, 0, 0);
+		lv_obj_set_style_shadow_width(row, 0, 0);
+		lv_obj_set_style_pad_hor(row, 14, 0);
+		lv_obj_set_style_pad_ver(row, 10, 0);
+		lv_obj_set_style_pad_row(row, 4, 0);
+		lv_obj_set_flex_flow(row, LV_FLEX_FLOW_COLUMN);
+		lv_obj_set_scrollable(row, false);
+		lv_obj_set_event_bubble(row, true);
+		lv_obj_add_event_cb(row, timeline_row_cb, LV_EVENT_CLICKED, (void *)(intptr_t)i);
+
+		lv_obj_t *title = lv_label_create(row);
+		lv_label_set_long_mode(title, LV_LABEL_LONG_DOT);
+		lv_obj_set_width(title, lv_pct(100));
+		lv_obj_set_height(title, lv_font_get_line_height(&font_ui_20));
+		lv_label_set_text(title, t->episode.title[0] ? t->episode.title : t->episode.show);
+		lv_obj_add_style(title, &theme_style_text, 0);
+		lv_obj_set_style_text_font(title, &font_ui_20, 0);
+		lv_obj_set_event_bubble(title, true);
+
+		// What happened, when, and where in the episode.
+		static const char *const KINDS[3] = {"podcast_timeline_play", "podcast_timeline_pause",
+											 "podcast_timeline_upnext"};
+		char when[64];
+		char where[32];
+		timeline_when(t->at, when, sizeof(when));
+		timeline_position(t->episode.position, where, sizeof(where));
+		char detail[400];
+		snprintf(detail, sizeof(detail), "%s%s%s \xC2\xB7 %s%s%.*s", tr(KINDS[(int)t->kind % 3]), when[0] ? " \xC2\xB7 " : "",
+				 when, where, t->episode.show[0] ? " \xC2\xB7 " : "", 160, t->episode.show);
+		lv_obj_t *line = lv_label_create(row);
+		lv_label_set_long_mode(line, LV_LABEL_LONG_DOT);
+		lv_obj_set_width(line, lv_pct(100));
+		lv_obj_set_height(line, lv_font_get_line_height(&font_ui_16));
+		lv_label_set_text(line, detail);
+		lv_obj_add_style(line, &theme_style_text_dim, 0);
+		lv_obj_set_style_text_font(line, &font_ui_16, 0);
+		lv_obj_set_event_bubble(line, true);
+	}
+}
+
+static void timeline_unloaded_cb(lv_event_t *e) {
+	(void)e;
+	lv_obj_clean(timeline_list);
+	free(timeline_entries);
+	timeline_entries = NULL;
+	timeline_count = 0;
+}
+
+static void build_timeline_page(gui_config_t *cfg) {
+	timeline_screen = lv_obj_create(NULL);
+	timeline_list = settingsrow_page(timeline_screen, cfg, "podcast_timeline");
+	lv_obj_add_event_cb(timeline_screen, timeline_loaded_cb, LV_EVENT_SCREEN_LOADED, NULL);
+	lv_obj_add_event_cb(timeline_screen, timeline_unloaded_cb, LV_EVENT_SCREEN_UNLOADED, NULL);
+	switcher_attach_back_gesture(timeline_screen);
+	player_sheet_attach_drag(timeline_screen, true);
+}
+
 static void stop_episode_cb(lv_event_t *e) {
 	podcast_set_stop_at_episode_end(lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED));
 }
@@ -4404,6 +4589,9 @@ static void build_settings_page(gui_config_t *cfg) {
 
 	settingsrow_add(container, "change_controls", NULL, switch_screen_cb, controls_screen);
 	settingsrow_toggle(container, "podcast_stop_at_end_of_episode", &stop_episode_switch, stop_episode_cb);
+	settingsrow_toggle(container, "podcast_auto_rewind", &auto_rewind_switch, auto_rewind_cb);
+	build_timeline_page(cfg);
+	settingsrow_add(container, "podcast_timeline", NULL, switch_screen_cb, timeline_screen);
 	// Its own, and not the music one: a stretch set for falling asleep to a
 	// podcast should not be counting down over an album the next morning.
 	settingsrow_toggle_duration(container, "sleep_timer", sleep_toggle_cb, sleep_wheel_cb, &sleep_row);

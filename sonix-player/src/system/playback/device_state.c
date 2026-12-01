@@ -210,6 +210,18 @@ void device_state_remember_flush(void) {
 	remember.have = true;
 }
 
+// The last moment playback was seen playing, for how long a pause lasted:
+// whatever paused it -- the button, the sleep timer, headphones going -- this
+// is read often enough (every refresh) to know. The boot clock, which runs on
+// while the device sleeps, as a pause often does.
+static double playing_seen_at;
+
+static double boot_seconds(void) {
+	struct timespec t;
+	clock_gettime(CLOCK_BOOTTIME, &t);
+	return (double)t.tv_sec + (double)t.tv_nsec / 1e9;
+}
+
 void device_state_get(device_state_t *out) {
 	if (!out)
 		return;
@@ -257,6 +269,9 @@ void device_state_get(device_state_t *out) {
 		out->metadata.has_tags = true;
 	} else {
 		out->status = audio_get_status();
+		if (out->status == AUDIO_STATUS_PLAYING) {
+			playing_seen_at = boot_seconds();
+		}
 		audio_get_current_file(out->current_file, sizeof(out->current_file));
 		audio_get_progress(&out->progress_current_secs, &out->progress_total_secs);
 
@@ -481,7 +496,9 @@ static void apply_track_speed(void) {
 	if (audiobook_is_playing()) {
 		audio_set_speed(audiobook_speed());
 	} else if (podcastcache_is_episode(current_metadata_file)) {
-		audio_set_speed(podcast_speed());
+		// Its own speed when it was given one, the podcast speed otherwise.
+		int permille = podcaststate_speed(current_metadata_file);
+		audio_set_speed(permille > 0 ? (double)permille / 1000.0 : podcast_speed());
 	} else {
 		audio_set_speed(1.0);
 	}
@@ -1500,22 +1517,33 @@ audio_status_t device_state_toggle_play_pause(void) {
 
 	switch (audio_get_status()) {
 	case AUDIO_STATUS_PLAYING:
+		playing_seen_at = boot_seconds();
 		audio_pause();
 		return AUDIO_STATUS_PAUSED;
-	case AUDIO_STATUS_PAUSED:
+	case AUDIO_STATUS_PAUSED: {
 		// Rewind after pause: on a book, resuming winds back a few seconds,
 		// because whatever was being said when the pause landed was almost
 		// certainly mid-sentence. Done here rather than in the player, so the
-		// side key and the control centre get it too.
-		if (audiobook_is_playing() && audiobook_rewind_enabled() && !audiobook_take_rewind_suppression()) {
+		// side key and the control centre get it too. A podcast episode winds
+		// back by how long it was paused (podcast_rewind_for()). Neither after
+		// a track was put back paused, or stopped on purpose.
+		bool suppressed = audiobook_take_rewind_suppression();
+		double back = 0;
+		if (audiobook_is_playing()) {
+			back = audiobook_rewind_enabled() && !suppressed ? (double)audiobook_rewind_seconds() : 0;
+		} else if (podcastcache_is_episode(current_metadata_file) && podcast_auto_rewind() && !suppressed &&
+				   playing_seen_at > 0) {
+			back = podcast_rewind_for(boot_seconds() - playing_seen_at);
+		}
+		if (back > 0) {
 			double current = 0, total = 0;
 			audio_get_progress(&current, &total);
-			double back = current - (double)audiobook_rewind_seconds();
-			audio_seek(back > 0 ? back : 0);
+			audio_seek(current - back > 0 ? current - back : 0);
 		}
 		playhistory_resumed();
 		audio_resume();
 		return AUDIO_STATUS_PLAYING;
+	}
 	case AUDIO_STATUS_STOPPED:
 	default:
 		// Playback ended (or was stopped): restart the currently-loaded track

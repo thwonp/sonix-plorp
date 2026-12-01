@@ -400,3 +400,28 @@ void podcast_set_autodelete(podcast_autodelete_t mode) {
 	config_set_int("podcast", "auto_delete", (int)mode);
 	config_save();
 }
+
+bool podcast_auto_rewind(void) { return config_get_int("podcast", "auto_rewind", 1) != 0; }
+
+void podcast_set_auto_rewind(bool on) {
+	config_set_int("podcast", "auto_rewind", on ? 1 : 0);
+	config_save();
+}
+
+// The Audiobookshelf app's steps, as Muse+ has them: nothing under ten
+// seconds, then further the longer the pause.
+double podcast_rewind_for(double paused_secs) {
+	if (paused_secs < 10) {
+		return 0;
+	}
+	if (paused_secs < 60) {
+		return 3;
+	}
+	if (paused_secs < 300) {
+		return 10;
+	}
+	if (paused_secs < 1800) {
+		return 20;
+	}
+	return 30;
+}
