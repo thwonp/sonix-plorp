@@ -22,7 +22,6 @@
 #include "src/gui/nowplaying/cover.h"
 #include "src/gui/settings/screensaver.h"
 #include "src/gui/shell/gui.h"
-#include "src/system/device/sysinfo.h"
 #include "src/system/bluetooth/bluetooth.h"
 #include "src/system/bluetooth/btlog.h"
 #include "src/system/bluetooth/btplayer.h"
@@ -1425,26 +1424,15 @@ static bool combo_release(int code) {
 // clicks -- and remapping it along with the side buttons would change two
 // things while meaning to change one (see keymap.h).
 //
-// On the R3 Pro II the two media keys arrive SWAPPED: the kernel reports
-// NEXTSONG for the UPPER one and PREVIOUSSONG for the lower. The stock firmware
-// compensates the same way, and there are years of muscle memory built on it.
 // The R1 has no previous key: its one skip key, under play, is a GPIO key that
 // keyboard_gpio_add.sh declares as KEY_NEXTSONG, and it is next.
-//
-// Rotating the screen does not flip this on top. The button remap page can say
-// exactly that instead, and a hidden second swap on top of a user's own mapping
-// is a setting fighting a setting.
-static bool media_keys_swapped(void) {
-	const sysinfo_model_t *model = sysinfo_model();
-	return !model || model->media_keys_swapped;
-}
 
 static keymap_button_t keymap_button_for_code(int code) {
 	switch (code) {
 	case KEY_NEXTSONG:
-		return media_keys_swapped() ? KEYMAP_BTN_PREV : KEYMAP_BTN_NEXT;
+		return KEYMAP_BTN_NEXT;
 	case KEY_PREVIOUSSONG:
-		return media_keys_swapped() ? KEYMAP_BTN_NEXT : KEYMAP_BTN_PREV;
+		return KEYMAP_BTN_PREV;
 	case KEY_PLAYPAUSE:
 		return KEYMAP_BTN_PLAY;
 	case KEY_VOLUMEUP:
@@ -1595,8 +1583,7 @@ static void run_mapped_action(keymap_button_t button) {
 }
 
 static void handle_key_press(const char *node, int code, bool headset) {
-	// The side buttons, translated from kernel code to the button as held (see
-	// keymap_button_for_code() for the R3 Pro II's swapped media keys).
+	// The side buttons, translated from kernel code to the button as held.
 	if (!headset) {
 		keymap_button_t button = keymap_button_for_code(code);
 		if (button != KEYMAP_BTN_COUNT) {
@@ -1627,32 +1614,12 @@ static void handle_key_press(const char *node, int code, bool headset) {
 		break;
 
 	default:
-		// Double-tap wake, decided HERE rather than trusted to the driver:
-		// in doze this controller reports plain touch events (BTN_TOUCH) for
-		// every tap and no distinct gesture key ever arrives. A real KEY_*
-		// code (< 0x100) wakes at once; touch events wake only when TWO of
-		// them land within the double-tap window.
+		// With the screen off a real KEY_* code (< 0x100) wakes at once; touch
+		// traffic is ignored (the R1's touch controller sleeps with the panel).
 		if (!power_screen_is_on()) {
 			if (code < 0x100) {
 				printf("input: %s code %d while screen off -> waking\n", node, code);
 				power_notify_power_button(); // same path as a real power press
-				break;
-			}
-			// ...but only if the option is on. The controller reports taps in
-			// doze whether or not gesture mode took, so without this check a
-			// double tap would wake the screen with the setting switched off.
-			if (!power_double_tap_wake_enabled()) {
-				break;
-			}
-
-			static uint32_t last_offscreen_touch_ms; // only the touch node gets here
-			uint32_t tnow = now_ms();
-			if (tnow - last_offscreen_touch_ms <= 500) {
-				printf("input: %s double tap while screen off -> waking\n", node);
-				last_offscreen_touch_ms = 0;
-				power_notify_power_button();
-			} else {
-				last_offscreen_touch_ms = tnow;
 			}
 			break;
 		}

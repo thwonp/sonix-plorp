@@ -112,22 +112,6 @@ void power_keep_animations_paused(void);
 // button press). Touch input is already accounted for automatically.
 void power_notify_activity(void);
 
-// Double-tap-to-wake via the touch controller's gesture mode (gesture_sw).
-// Where power_double_tap_wake_supported() is false it stays off whatever is
-// asked.
-void power_set_double_tap_wake(bool enabled);
-
-// False on the R1: cst8xx_touch.ko puts the controller in deep sleep with its
-// interrupt disabled when the panel blanks, and has no gesture mode. By the
-// model table, or by the gesture node when the model is unknown.
-bool power_double_tap_wake_supported(void);
-
-// Whether that option is on. The input threads ask before treating a pair of
-// taps on a dark screen as a wake: the touch controller keeps reporting them
-// either way, so the decision has to be made here rather than trusted to the
-// hardware's gesture mode.
-bool power_double_tap_wake_enabled(void);
-
 // Register an lv_timer that only exists to paint. It is paused when the panel
 // goes dark and resumed -- and run once immediately -- when it comes back.
 // With the screen off nothing is presented, so a painting timer is pure drain.

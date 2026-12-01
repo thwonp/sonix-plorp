@@ -42,8 +42,6 @@ body:
       description: Which device would you use it on?
       options:
         - R1
-        - R3 Pro II
-        - Both
     validations:
       required: true
 

@@ -88,12 +88,12 @@ static enum { EXPORT_NONE, EXPORT_OWN_GADGET, EXPORT_ADB_COMPOSITE } export_mode
 #define USB_ID_PRODUCT "0x0101"
 #define USB_MANUFACTURER "HiBy"
 
-// The product string: the model's name without the maker's, "R3 Pro II" or
-// "R1", which is what the stock firmware of each writes.
+// The product string: the model's name without the maker's, "R1", which is
+// what the stock firmware writes.
 const char *usb_product(void) {
 	const sysinfo_model_t *model = sysinfo_model();
 	if (!model) {
-		return "R3 Pro II";
+		return "R1";
 	}
 	const char *name = model->name;
 	return strncasecmp(name, "HiBy ", 5) == 0 ? name + 5 : name;

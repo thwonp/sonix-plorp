@@ -529,7 +529,6 @@ void power_set_auto_off(bool enabled, uint32_t minutes) {
 }
 
 
-static bool g_double_tap_wake; // rearmed at every blank; see power_set_double_tap_wake
 
 // ---------------------------------------------------------------------------
 // The headphone remote across a suspend
@@ -1498,13 +1497,6 @@ void power_screen_off(void) {
 	// starts here, unless activity keeps pushing it back.
 	g_mem_active_ms = g_screen_off_at;
 
-	// Written right before the blank, either way round: the touch driver reads
-	// this flag when the blank reaches it, and chooses doze or a full
-	// power-off from it. Off has to be written too, not merely left as the
-	// settings page last put it, or the controller dozes on a night when
-	// nothing is listening for the gesture.
-	power_set_double_tap_wake(g_double_tap_wake);
-
 	set_indevs_enabled(false); // no touch events into LVGL while the panel is down
 	fade_to(BRIGHTNESS_MIN);   // smooth dim down
 	screen_power(false);
@@ -1886,40 +1878,6 @@ void power_hold_screen_for_view(bool hold) {
 			lv_display_trigger_activity(g_disp);
 		}
 	}
-}
-
-// Double-tap-to-wake: the touch controller's gesture mode, the same sysfs
-// switch the stock player writes (echo on/off > .../gesture_sw, decompile
-// FUN_00481fc0). With it on, blanking the panel leaves the controller
-// listening for a double tap, which it reports as a power-key press -- the
-// button threads then wake the screen exactly as the real power key would.
-#define GESTURE_WAKE_NODE "/sys/devices/i2c-1/1-0014/gesture_sw"
-
-bool power_double_tap_wake_enabled(void) { return g_double_tap_wake; }
-
-bool power_double_tap_wake_supported(void) {
-	static int answer = -1;
-	if (answer < 0) {
-		const sysinfo_model_t *model = sysinfo_model();
-		answer = model ? model->tap_wake : access(GESTURE_WAKE_NODE, F_OK) == 0;
-	}
-	return answer != 0;
-}
-
-void power_set_double_tap_wake(bool enabled) {
-	if (!power_double_tap_wake_supported()) {
-		g_double_tap_wake = false;
-		return;
-	}
-	g_double_tap_wake = enabled;
-	FILE *f = fopen(GESTURE_WAKE_NODE, "w");
-	if (!f) {
-		printf("power: gesture node %s not writable\n", GESTURE_WAKE_NODE);
-		return; // host build, or an unexpected firmware: nothing to switch
-	}
-	fputs(enabled ? "on" : "off", f);
-	fclose(f);
-	printf("power: double-tap wake %s\n", enabled ? "on" : "off");
 }
 
 void power_set_screen_off_enabled(bool enabled) { g_cfg.screen_off_enabled = enabled; }

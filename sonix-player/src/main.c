@@ -1047,10 +1047,10 @@ static void tune_pointer(lv_indev_t *indev) {
 	lv_indev_add_event_cb(indev, tap_guard_cb, LV_EVENT_ALL, NULL);
 }
 
-// The panel of the player this binary was first written for, and what an
+// The R1's panel, and what an
 // unrecognised device-name falls back to.
 #define SCREEN_WIDTH 480
-#define SCREEN_HEIGHT 720
+#define SCREEN_HEIGHT 800
 
 // The smallest panel the pages can be laid out on. Comfortably under either
 // real one: this is not a size anybody should reach, it is the floor under
@@ -1109,11 +1109,8 @@ static lv_display_t *host_display;
 
 // The keyboard stands in for the buttons on the case.
 //
-// On the R3 Pro II the two skip keys arrive from the kernel swapped --
-// NEXTSONG is the upper button and PREVIOUSSONG the lower one (see
-// keymap_button_for_code) -- so the codes below are crossed to match what that
-// device really sends. On the R1, whose one skip key sends NEXTSONG, B is that
-// key and M stands for a previous key the R1 does not have.
+// The R1's one skip key sends NEXTSONG: B is that key, and M stands for a
+// previous key the R1 does not have.
 static const struct {
 	SDL_Keycode key;
 	int code;
@@ -2367,9 +2364,6 @@ int main(int argc, char **argv) {
 	// The brightness picked in Settings > Screen; -1 (not set yet) keeps
 	// the adopt-the-panel's-level behaviour above.
 	power_cfg.brightness = config_get_int("screen", "brightness", -1);
-	// Double-tap wake as it was left: the touch controller's gesture switch
-	// must be told again on every boot.
-	power_set_double_tap_wake(config_get_int("screen", "double_tap_wake", 0) != 0);
 
 	power_init(&power_cfg, disp);
 

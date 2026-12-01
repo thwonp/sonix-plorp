@@ -16,7 +16,7 @@
 // text file next to the language directory:
 //
 //     {
-//         "device-name": "HiBy R3 Pro II",
+//         "device-name": "HiBy R1",
 //         "dac-info": "Dual Cirrus Logic CS43198",
 //         "OS_version": "1.0",
 //         "Build_version": "182",
@@ -39,7 +39,7 @@ void sysinfo_load(void);
 const char *sysinfo_os_version(void);
 const char *sysinfo_build_version(void);
 
-// The name of the player, verbatim from the file: "HiBy R3 Pro II", "HiBy R1".
+// The name of the player, verbatim from the file: "HiBy R1".
 // "" when the file does not say.
 const char *sysinfo_device_name(void);
 
@@ -70,9 +70,6 @@ typedef struct {
 	const char *serial_prefix; // what the number on the box starts with
 	bool pmic_charger;		   // charged by the AXP2101 alone, no MP2731 (axpcharge.h)
 	bool cs43131;			   // one CS43131, 3.5 mm only, no HBC3000 (alsa-controls.h)
-	bool tap_wake;			   // the touch controller can wake the screen (power.h)
-	bool one_flank;			   // every button on the right flank (remap.c)
-	bool media_keys_swapped;   // KEY_NEXTSONG is the upper skip key, not next (system.c)
 } sysinfo_model_t;
 
 // The entry for the name in the file, or NULL when the file says nothing or

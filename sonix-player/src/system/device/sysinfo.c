@@ -18,21 +18,9 @@ static char device_name[64];
 static char dac_info[96];
 static char ota_repo[128];
 
-// Every player this binary knows how to be. Both serial prefixes are the ones
-// printed on the box.
+// Every player this binary knows how to be: the R1 only. The serial prefix is
+// the one printed on the box.
 static const sysinfo_model_t MODELS[] = {
-	{
-		.name = "HiBy R3 Pro II",
-		.panel_width = 480,
-		.panel_height = 720,
-		.update_stem = "r3proii",
-		.serial_prefix = "R3PII",
-		.pmic_charger = false,
-		.cs43131 = false,
-		.tap_wake = true,
-		.one_flank = false,
-		.media_keys_swapped = true,
-	},
 	{
 		.name = "HiBy R1",
 		.panel_width = 480,
@@ -41,9 +29,6 @@ static const sysinfo_model_t MODELS[] = {
 		.serial_prefix = "R1",
 		.pmic_charger = true,
 		.cs43131 = true,
-		.tap_wake = false,
-		.one_flank = true,
-		.media_keys_swapped = false,
 	},
 };
 

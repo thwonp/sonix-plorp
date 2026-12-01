@@ -19,28 +19,21 @@
 #include "src/system/image/stb_image_decl.h"
 #include "src/system/input/keymap.h"
 #include "src/system/core/lang.h"
-#include "src/system/device/sysinfo.h"
 
 lv_obj_t *remap_screen;
 
 // ---------------------------------------------------------------------------
 // The photos
 //
-// The R3 Pro II has buttons on both flanks: the media rocker under the power
-// button on the right, the volume rocker on the left. The page shows both at
-// once, cut to the part that carries buttons: the right flank at the top left
-// with its rows beside it, the left flank at the bottom right with its rows to
-// its left, the way the device reads turned over in the hand.
-//
 // The R1 has every button on its right flank -- power, the volume rocker, then
-// play/pause over next -- so there it is one photo, the media side's files, cut
-// off at the bottom and sitting on the bottom edge, with four taller rows.
+// play/pause over next -- so the page is one photo of that flank, cut off at
+// the bottom and sitting on the bottom edge, with a row beside each button.
 //
 // The photos live in /usr/resource/sonix/gui rather than in the binary, and are
 // loaded when the page opens and freed when it closes: a picture seen once a
 // year does not stay resident on a 64 MB device.
 //
-// Two files per side, one per theme: the silver device in the dark theme, the
+// Two files, one per theme: the silver device in the dark theme, the
 // black one in the light theme. A dark photo on a dark background has no
 // outline, and the button profile is exactly what has to be recognised here.
 //
@@ -51,14 +44,11 @@ lv_obj_t *remap_screen;
 
 #define PHOTO_PLAY_DARK SONIX_RESOURCE_DIR "/gui/remap-play-dark.png"
 #define PHOTO_PLAY_LIGHT SONIX_RESOURCE_DIR "/gui/remap-play-light.png"
-#define PHOTO_VOL_DARK SONIX_RESOURCE_DIR "/gui/remap-vol-dark.png"
-#define PHOTO_VOL_LIGHT SONIX_RESOURCE_DIR "/gui/remap-vol-light.png"
 #define PHOTO_MAX_BYTES (2 * 1024 * 1024)
 
 // Length of the leader line tying a row to its button, and the row heights.
 #define LEADER_W 18
-#define ROW_H 44
-#define R1_ROW_H 56
+#define ROW_H 56
 #define DOUBLE_ROW_GAP 40 // between the last button's row and the double-click row
 
 // The buttons, as rectangles inside the photo. They are generous in width --
@@ -70,21 +60,6 @@ typedef struct {
 	int y, h; // within the photo
 } hit_t;
 
-// The R3 Pro II's right flank, top to bottom. Power is absent: it does one
-// thing and that is not negotiable.
-static const hit_t PLAY_HITS[] = {
-	{KEYMAP_BTN_PREV, 22, 50},
-	{KEYMAP_BTN_PLAY, 85, 58},
-	{KEYMAP_BTN_NEXT, 143, 59},
-};
-
-// And its left flank. Below the rocker is the microSD door, which is not a
-// button.
-static const hit_t VOL_HITS[] = {
-	{KEYMAP_BTN_VOL_UP, 145, 57},
-	{KEYMAP_BTN_VOL_DOWN, 202, 58},
-};
-
 // The R1's one flank, top to bottom under the power button: the volume rocker,
 // then play/pause over next.
 static const hit_t R1_HITS[] = {
@@ -94,8 +69,8 @@ static const hit_t R1_HITS[] = {
 	{KEYMAP_BTN_NEXT, 426, 67},
 };
 
-// How wide the touch zone over a flank is: the buttons sit on its outer edge,
-// on the right of a right flank and on the left of a left one.
+// How wide the touch zone over the flank is: the buttons sit on its outer
+// (right) edge.
 #define HIT_W 86
 
 typedef struct {
@@ -104,15 +79,13 @@ typedef struct {
 	int x, y, w, h;	   // where the photo sits on screen, and its size
 	const hit_t *hits;
 	int hit_count;
-	bool rows_on_right; // a right flank: buttons on the photo's right, rows beyond
 
-	lv_obj_t *image; // NULL for a side this player does not have
+	lv_obj_t *image;
 	lv_image_dsc_t dsc;
 	uint8_t *pixels; // RGB565, owned here
 } side_t;
 
 static side_t play_side = {.dark = PHOTO_PLAY_DARK, .light = PHOTO_PLAY_LIGHT};
-static side_t vol_side = {.dark = PHOTO_VOL_DARK, .light = PHOTO_VOL_LIGHT};
 
 static lv_obj_t *value_labels[KEYMAP_BTN_COUNT];
 static lv_obj_t *rows[KEYMAP_BTN_COUNT];
@@ -225,12 +198,10 @@ static bool side_load(side_t *side, lv_color_t bg) {
 
 static void photos_show(void) {
 	side_load(&play_side, theme()->screen_bg);
-	side_load(&vol_side, theme()->screen_bg);
 }
 
 static void photos_free(void) {
 	side_free(&play_side);
-	side_free(&vol_side);
 }
 
 // ---------------------------------------------------------------------------
@@ -538,18 +509,10 @@ static void build_side(side_t *side, gui_config_t *cfg) {
 
 	// Where the touch zones start, where the row column starts and how wide it
 	// is.
-	int hit_x, col_x, col_w, leader_x;
-	if (side->rows_on_right) {
-		hit_x = side->x + side->w - HIT_W;
-		col_x = side->x + side->w + LEADER_W;
-		col_w = cfg->screen_width - col_x - cfg->padding;
-		leader_x = side->x + side->w;
-	} else {
-		hit_x = side->x;
-		col_x = cfg->padding;
-		col_w = side->x - LEADER_W - col_x;
-		leader_x = side->x - LEADER_W;
-	}
+	int hit_x = side->x + side->w - HIT_W;
+	int col_x = side->x + side->w + LEADER_W;
+	int col_w = cfg->screen_width - col_x - cfg->padding;
+	int leader_x = side->x + side->w;
 
 	for (int i = 0; i < side->hit_count; i++) {
 		const hit_t *hit = &side->hits[i];
@@ -632,59 +595,30 @@ void remap_init(gui_config_t *cfg) {
 	lv_obj_add_style(remap_screen, &theme_style_screen, 0);
 	lv_obj_set_scrollable(remap_screen, false);
 
-	const sysinfo_model_t *model = sysinfo_model();
-	if (!model) {
-		model = sysinfo_model_by_panel(cfg->screen_width, cfg->screen_height);
-	}
-	bool one_flank = model && model->one_flank;
-
 	lv_obj_t *title = settingsrow_title(remap_screen, cfg, "remap_buttons");
 	settingsrow_title_corner_slots(title, cfg, 0);
 
-	row_h = one_flank ? R1_ROW_H : ROW_H;
-	row_font = one_flank ? &font_ui_22 : &font_ui_20;
+	row_h = ROW_H;
+	row_font = &font_ui_22;
 	// The size refresh_values() settles on depends on the text size.
 	fonts_register_change(refresh_values);
 
-	// Sizes are those of the files; positions put the photos where the design
-	// has them. The R3 Pro II's right flank starts under the title and its left
-	// flank runs four pixels past the bottom edge; the R1's photo stands on the
-	// bottom edge.
-	play_side.hits = one_flank ? R1_HITS : PLAY_HITS;
-	play_side.hit_count = one_flank ? (int)(sizeof(R1_HITS) / sizeof(R1_HITS[0]))
-									: (int)(sizeof(PLAY_HITS) / sizeof(PLAY_HITS[0]));
-	play_side.rows_on_right = true;
-	if (one_flank) {
-		play_side.w = 229;
-		play_side.h = 663;
-		play_side.x = 0;
-		play_side.y = cfg->screen_height - play_side.h;
-	} else {
-		play_side.w = 185;
-		play_side.h = 411;
-		play_side.x = -1; // the first column of the light photo is not opaque
-		play_side.y = 126;
-	}
+	// The size is that of the files; the photo stands on the bottom edge.
+	play_side.hits = R1_HITS;
+	play_side.hit_count = (int)(sizeof(R1_HITS) / sizeof(R1_HITS[0]));
+	play_side.w = 229;
+	play_side.h = 663;
+	play_side.x = 0;
+	play_side.y = cfg->screen_height - play_side.h;
 	build_side(&play_side, cfg);
 
-	if (!one_flank) {
-		vol_side.hits = VOL_HITS;
-		vol_side.hit_count = (int)(sizeof(VOL_HITS) / sizeof(VOL_HITS[0]));
-		vol_side.rows_on_right = false;
-		vol_side.w = 186;
-		vol_side.h = 294;
-		vol_side.x = cfg->screen_width - vol_side.w;
-		vol_side.y = cfg->screen_height - vol_side.h + 4;
-		build_side(&vol_side, cfg);
-	} else {
-		// Under the last row, in the column the rows use.
-		const hit_t *last = &R1_HITS[sizeof(R1_HITS) / sizeof(R1_HITS[0]) - 1];
-		int col_x = play_side.x + play_side.w + LEADER_W;
-		int y = play_side.y + last->y + last->h / 2 + row_h / 2 + DOUBLE_ROW_GAP;
-		build_double_row(cfg, col_x, y, cfg->screen_width - col_x - cfg->padding);
-		build_double_dialog(cfg, R1_HITS, (int)(sizeof(R1_HITS) / sizeof(R1_HITS[0])));
-		refresh_double();
-	}
+	// The double click, under the last row, in the column the rows use.
+	const hit_t *last = &R1_HITS[sizeof(R1_HITS) / sizeof(R1_HITS[0]) - 1];
+	int col_x = play_side.x + play_side.w + LEADER_W;
+	int y = play_side.y + last->y + last->h / 2 + row_h / 2 + DOUBLE_ROW_GAP;
+	build_double_row(cfg, col_x, y, cfg->screen_width - col_x - cfg->padding);
+	build_double_dialog(cfg, R1_HITS, (int)(sizeof(R1_HITS) / sizeof(R1_HITS[0])));
+	refresh_double();
 
 	refresh_values();
 
