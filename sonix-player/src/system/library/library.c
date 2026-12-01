@@ -2116,8 +2116,6 @@ static bool track_album(const char *path, bool with_key, char *out, size_t out_s
 	return found;
 }
 
-bool library_track_album(const char *path, char *out, size_t out_size) { return track_album(path, false, out, out_size); }
-
 bool library_track_album_value(const char *path, char *out, size_t out_size) {
 	return track_album(path, true, out, out_size);
 }
@@ -2428,7 +2426,7 @@ int library_forget_under(const char *prefix) {
 	pthread_mutex_unlock(&db_lock);
 
 	if (removed > 0) {
-		printf("library: removed %d favourites that pointed at the Qobuz cache\n", removed);
+		printf("library: removed %d favourites that pointed at the stream cache\n", removed);
 	}
 	return removed;
 }

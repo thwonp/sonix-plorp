@@ -7,13 +7,14 @@
 // Media servers: the owner's own music on a Jellyfin or Plex server, browsed
 // and played from the Streaming section.
 //
-// The server is browsed live, page by page, the way Tidal and Qobuz are:
+// The server is browsed live, page by page:
 // every list is one request for the view the server already knows how to
 // build (artists, albums, playlists, favourites, most played, search). A local
 // index of the whole library -- what plorpOS's Muse+ keeps -- would not fit:
 // the R1 has under 30 MB to spare, and a library of tens of thousands of
-// tracks does not. A track is played the way a Qobuz one is: downloaded into
-// msrvcache on the card and played as a file while it arrives.
+// tracks does not. A track is downloaded into msrvcache on the card and
+// played as a file while it arrives.
+
 //
 // What is shared lives here and in msrvcache/msrvpage; each server supplies an
 // msrv_ops_t (jellyfin.c, plex.c).

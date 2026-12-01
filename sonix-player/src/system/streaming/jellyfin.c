@@ -29,8 +29,9 @@
 // The session file
 //
 // Next to the settings, not inside them: the settings store belongs to the
-// interface thread, and signing in finishes on a worker. Tidal does the same
-// (tidal_session.ini). Written whole, through a temporary file.
+// interface thread, and signing in finishes on a worker. Written whole,
+// through a temporary file.
+
 // ---------------------------------------------------------------------------
 
 typedef struct {

@@ -105,8 +105,8 @@
 #define LV_THEME_DEFAULT_GROW 0
 #define LV_THEME_DEFAULT_TRANSITION_TIME 0
 
-/* The QR code on the Tidal sign-in page, which carries a phone straight to
- * link.tidal.com with the code already filled in. */
+/* The QR code on the Tailscale sign-in page, which carries a phone straight
+ * to the login address. */
 #define LV_USE_QRCODE 1
 
 /* The widgets that are never built. LVGL turns most of them on by default and

@@ -13,7 +13,7 @@
 //
 // The entries are written to the library (library_history_add) the moment the
 // track is left; nothing is held back in here but the track loaded now. Safe to
-// call from any thread: a Qobuz or Tidal page starts its queue from a worker.
+// call from any thread: a media-server page starts its queue from a worker.
 
 // A track has been loaded. `title` and `artist` are what it is to be shown by;
 // `kept_out` says it is not to go into the history. With `waiting`, it only

@@ -9,7 +9,7 @@
 // Tracks from media servers (Jellyfin, Plex) downloaded to the card and then
 // played like any other file.
 //
-// A generalised copy of qobuzcache: same reasoning, same machinery. Why
+// Why
 // download instead of decoding as it arrives:
 //
 //   * decoder_open() wants a path, and behind it are several decoders (FLAC,

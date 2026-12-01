@@ -24,7 +24,7 @@
 //
 // Wi-Fi parking in standby has no switch: a minute after the screen goes dark
 // with nothing wanting the radio it powers itself down, and wifi_in_use() in
-// power.c keeps it up while something is using it -- Qobuz, Tidal, podcasts,
+// power.c keeps it up while something is using it -- media servers, podcasts,
 // radio, AirPlay, DLNA, file transfer. The wait is [power] radio_park_seconds.
 //
 // Every knob here is driven at runtime from the settings pages, so the config is
@@ -88,7 +88,7 @@ void display_set_rotated(bool rotated);
 // The buffer belongs to the module, not the caller, and must not be freed:
 // there is one, kept aside and reused for every shot, valid until the next
 // call. That is deliberate -- it is 700 kB contiguous, and reallocating it per
-// shot is how it returns NULL exactly when memory is tight (Qobuz downloading,
+// shot is how it returns NULL exactly when memory is tight (a track downloading,
 // a decoder open, a cover just decoded). Shots are taken one at a time, so
 // reuse is safe.
 uint16_t *display_capture_frame(int *out_w, int *out_h);

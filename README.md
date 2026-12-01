@@ -9,8 +9,7 @@ for the **HiBy R1**. It adds what the Muse+ player of plorpOS has:
 - more **podcast** features: New, Up Next, favourite episodes, auto-delete,
   offline mode, a timeline, and Apple's catalogue (no API keys needed)
 
-Tidal and Qobuz are left out. Everything it can do is in
-**[FEATURES.md](FEATURES.md)**.
+Everything it can do is in **[FEATURES.md](FEATURES.md)**.
 
 > [!Note]
 > Thanks to Jepl4r/M4ttia, who started Sonix, and to Tartarus6 and everyone who
@@ -116,7 +115,7 @@ usr/
     └── sonix/
         ├── language/                    English.ini
         ├── components/
-        │   ├── streaming-keys.bin       Tidal / Qobuz / Podcast Index keys, sealed - see "Streaming keys" below.
+        │   ├── streaming-keys.bin       Podcast Index / Last.fm keys, sealed - see "Streaming keys" below.
         │   └── system-info.json         its device-name picks the player the simulator plays
         ├── fonts/                       the interface faces, and ebook/ with Bookerly for the EPUB reader
         └── gui/                         some of the .png assets the UI loads at runtime - the rest are inside the binary.
@@ -127,7 +126,7 @@ The easiest way to get one is to copy `usr/resource/` out of
 next to `sonix_player_host`: the language files, the fonts, the images and the
 `system-info.json` come with it.
 
-Without English.ini the interface draws raw tags instead of words, and says so on the first line of the log. Without `streaming-keys.bin` everything works except Tidal, Qobuz, and Podcast Index. The simulator also reads a plain `streaming-keys.ini` in the same folder.
+Without English.ini the interface draws raw tags instead of words, and says so on the first line of the log. Without `streaming-keys.bin` everything works except Podcast Index and Last.fm. The simulator also reads a plain `streaming-keys.ini` in the same folder.
 
 Fonts are looked for in `usr/resource/sonix/fonts` first and fall back to
 `assets/fonts` in the repo, so a tree without a resource folder still has text.
@@ -289,7 +288,7 @@ assets/R1/
 │       └── sonix/
 │           ├── language/            English.ini
 │           ├── components/
-│           │   ├── streaming-keys.bin   Tidal / Qobuz / Podcast Index keys, sealed - see "Streaming keys" below.
+│           │   ├── streaming-keys.bin   Podcast Index / Last.fm keys, sealed - see "Streaming keys" below.
 │           │   ├── system-info.json     required: names the player, and the packer writes to it
 │           │   └── GB*-Database.dat     the Game Boy ROM databases
 │           ├── fonts/               default.otf, bold.otf, then japanese, korean, thai, arabic and hebrew .otf, each with a -bold;
@@ -307,7 +306,7 @@ player's update to a device that cannot survive it.
 
 ### Streaming keys
 
-Tidal, Qobuz, and Podcast Index need application keys, and they are
+Podcast Index and Last.fm need application keys, and they are
 not in this repository: provide your own. They go into the image sealed, so that unpacking
 it does not hand them out as a text file.
 
@@ -545,7 +544,7 @@ sonix-player/
 │   │   │   ├── settings/            18 files, one page each
 │   │   │   ├── shell/               28 files: theme, screen switcher, status bar, control centre,
 │   │   │   │                        keyboard, popups, toasts, settings rows, first start, icons.c
-│   │   │   ├── streaming/           Tidal, Qobuz, podcast and radio pages, OPML import
+│   │   │   ├── streaming/           Jellyfin/Plex, podcast and radio pages, OPML import
 │   │   │   └── wireless/            Wi-Fi, file transfer, AirPlay, DLNA, SonixLink
 │   │   │
 │   │   ├── system/                  
@@ -567,7 +566,8 @@ sonix-player/
 │   │   │   ├── net/                 HTTP, TLS, HLS, mDNS, transfer page
 │   │   │   ├── playback/            queue, play history, device state, audiobooks, sleep timers
 │   │   │   ├── remote/              AirPlay, DLNA, SonixLink
-│   │   │   └── streaming/           Tidal, Qobuz, radio and podcast clients, downloads, OPML, caches
+│   │   │   └── streaming/           Jellyfin/Plex, radio and podcast clients, downloads, OPML, caches
+
 │   │   │
 │   │   └── main.c                   entry point: display, input, and the startup order
 │   │

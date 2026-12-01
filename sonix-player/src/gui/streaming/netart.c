@@ -1,4 +1,4 @@
-#include "qobuzart.h"
+#include "netart.h"
 
 #include <dirent.h>
 #include <errno.h>
@@ -12,7 +12,7 @@
 #include "src/system/core/md5.h"
 #include "src/system/core/utils.h"
 
-#define ART_DIR ".local/qobuz-art"
+#define ART_DIR ".local/net-art"
 #define ART_TIMEOUT_SECS 15
 // Four megabytes, matching the player's own cover loader
 // (podcastcache_write_sidecars). The two limits have to agree: podcasts
@@ -21,7 +21,7 @@
 #define ART_MAX_BYTES (4 * 1024 * 1024)
 
 typedef struct {
-	char url[QOBUZART_URL_MAX];
+	char url[NETART_URL_MAX];
 	int size;
 
 	uint32_t generation; // bumped by every request and every release
@@ -33,14 +33,14 @@ typedef struct {
 	cover_image_t image;
 } slot_t;
 
-static slot_t slots[QOBUZART_SLOTS];
+static slot_t slots[NETART_SLOTS];
 static char art_dir[512];
 
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t wakeup = PTHREAD_COND_INITIALIZER;
 static bool started;
 
-void qobuzart_set_root(const char *sd_root) {
+void netart_set_root(const char *sd_root) {
 	pthread_mutex_lock(&lock);
 	if (!sd_root || !*sd_root) {
 		art_dir[0] = '\0';
@@ -51,7 +51,7 @@ void qobuzart_set_root(const char *sd_root) {
 }
 
 // The cache file is named after the MD5 of the URL. The name inside the URL is
-// no good: Qobuz reuses it across the different sizes of the same album, and a
+// no good: a server may reuse it across the different sizes of the same album, and a
 // URL fragment is not a valid file name.
 static bool art_path(const char *url, char *out, size_t size) {
 	pthread_mutex_lock(&lock);
@@ -137,7 +137,7 @@ static bool fetch(const char *url, const char *path) {
 
 // Call with the lock held.
 static int next_pending(void) {
-	for (int i = 0; i < QOBUZART_SLOTS; i++) {
+	for (int i = 0; i < NETART_SLOTS; i++) {
 		if (slots[i].pending && !slots[i].running) {
 			return i;
 		}
@@ -149,7 +149,7 @@ static void *worker_main(void *arg) {
 	(void)arg;
 	// Background priority like every other worker: a list thumbnail is not
 	// worth a dropped UI frame.
-	thread_be_background("qobuz art");
+	thread_be_background("net art");
 
 	pthread_mutex_lock(&lock);
 	for (;;) {
@@ -160,7 +160,7 @@ static void *worker_main(void *arg) {
 		}
 
 		slot_t *slot = &slots[index];
-		char url[QOBUZART_URL_MAX];
+		char url[NETART_URL_MAX];
 		memcpy(url, slot->url, sizeof(url));
 		int size = slot->size;
 		uint32_t generation = slot->generation;
@@ -225,7 +225,7 @@ static void reset_locked(slot_t *slot) {
 
 // Who currently owns the slot pool.
 //
-// There is one pool of QOBUZART_SLOTS slots and two pages using it. Without an
+// There is one pool of NETART_SLOTS slots and two pages using it. Without an
 // owner each page would believe it held every slot: one page's rebuild would
 // cancel the other's downloads, images would be drawn on the wrong page's rows,
 // and slots still in flight would never be collected, leaving the cover timer
@@ -234,22 +234,22 @@ static void reset_locked(slot_t *slot) {
 // The owner is any pointer, as long as it is stable and differs between the two
 // pages. Requesting a cover claims ownership and clears what was there; a page
 // that is no longer the owner gets "finished, nothing to take" from
-// qobuzart_take(), which is what lets it stop asking and shut down its timer.
+// netart_take(), which is what lets it stop asking and shut down its timer.
 static const void *pool_owner;
 
 static void take_pool_locked(const void *owner) {
 	if (pool_owner == owner) {
 		return;
 	}
-	for (int i = 0; i < QOBUZART_SLOTS; i++) {
+	for (int i = 0; i < NETART_SLOTS; i++) {
 		reset_locked(&slots[i]);
 		slots[i].url[0] = '\0';
 	}
 	pool_owner = owner;
 }
 
-void qobuzart_request(const void *owner, int slot_index, const char *url, int size) {
-	if (slot_index < 0 || slot_index >= QOBUZART_SLOTS || !url || !url[0] || size <= 0) {
+void netart_request(const void *owner, int slot_index, const char *url, int size) {
+	if (slot_index < 0 || slot_index >= NETART_SLOTS || !url || !url[0] || size <= 0) {
 		return;
 	}
 
@@ -260,7 +260,7 @@ void qobuzart_request(const void *owner, int slot_index, const char *url, int si
 	slot_t *slot = &slots[slot_index];
 	// Skip the fetch only if the same image is ready and still held here.
 	//
-	// Still held matters: qobuzart_take() hands the image over and the slot
+	// Still held matters: netart_take() hands the image over and the slot
 	// stops owning it, so without the found check reopening the same list would
 	// drop the request as already done with nothing left to hand over, and the
 	// rows would stay grey.
@@ -277,8 +277,8 @@ void qobuzart_request(const void *owner, int slot_index, const char *url, int si
 	pthread_mutex_unlock(&lock);
 }
 
-void qobuzart_release(const void *owner, int slot_index) {
-	if (slot_index < 0 || slot_index >= QOBUZART_SLOTS) {
+void netart_release(const void *owner, int slot_index) {
+	if (slot_index < 0 || slot_index >= NETART_SLOTS) {
 		return;
 	}
 	pthread_mutex_lock(&lock);
@@ -291,11 +291,11 @@ void qobuzart_release(const void *owner, int slot_index) {
 	pthread_mutex_unlock(&lock);
 }
 
-bool qobuzart_take(const void *owner, int slot_index, cover_image_t *out, bool *finished) {
+bool netart_take(const void *owner, int slot_index, cover_image_t *out, bool *finished) {
 	if (finished) {
 		*finished = false;
 	}
-	if (slot_index < 0 || slot_index >= QOBUZART_SLOTS || !out) {
+	if (slot_index < 0 || slot_index >= NETART_SLOTS || !out) {
 		return false;
 	}
 
@@ -331,11 +331,11 @@ bool qobuzart_take(const void *owner, int slot_index, cover_image_t *out, bool *
 	return found;
 }
 
-void qobuzart_clear(void) {
+void netart_clear(void) {
 	pthread_mutex_lock(&lock);
 	char dir[512];
 	snprintf(dir, sizeof(dir), "%s", art_dir);
-	for (int i = 0; i < QOBUZART_SLOTS; i++) {
+	for (int i = 0; i < NETART_SLOTS; i++) {
 		reset_locked(&slots[i]);
 		slots[i].url[0] = '\0';
 	}

@@ -10,10 +10,8 @@
 #include "src/system/library/library.h"
 #include "src/system/core/logging.h"
 #include "src/system/bluetooth/btlog.h"
-#include "src/system/streaming/qobuzcache.h"
 #include "src/system/streaming/msrvcache.h"
 #include "src/system/streaming/podcastcache.h"
-#include "src/system/streaming/tidalcache.h"
 #include "src/system/remote/dlna.h"
 #include "src/system/device/sysserver.h"
 #include "src/system/device/system.h"
@@ -174,8 +172,6 @@ void factoryreset_run(void) {
 	// Streaming caches (tracks and covers) go before the card is unmounted:
 	// after unmount_card() those files are unreachable, and a factory reset
 	// must not leave streamed tracks behind.
-	qobuzcache_clear_on_exit();
-	tidalcache_clear_on_exit();
 	msrvcache_clear_on_exit();
 	podcastcache_clear_on_exit();
 	dlna_clear_on_exit();
@@ -247,7 +243,6 @@ static const char *const KEEP[] = {
 	"device_config.ini.tmp",
 	"ebook_config.ini",
 	"ebook_config.ini.tmp",
-	"tidal_session.ini",
 	"jellyfin_session.ini",
 	"abs_session.ini",
 	"abs_sync.tsv",

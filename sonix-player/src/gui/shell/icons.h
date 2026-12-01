@@ -177,7 +177,6 @@ extern const lv_image_dsc_t icon_podcast_episodes;
 extern const lv_image_dsc_t icon_play_speed;
 extern const lv_image_dsc_t icon_zap;
 extern const lv_image_dsc_t icon_zap_off;
-extern const lv_image_dsc_t icon_qobuz_quality;
 extern const lv_image_dsc_t icon_log_out;
 extern const lv_image_dsc_t icon_swap_remap;
 extern const lv_image_dsc_t icon_save_state;
@@ -246,8 +245,6 @@ extern const lv_image_dsc_t icon_menu_wifi_transfer;
 extern const lv_image_dsc_t icon_menu_sonixlink;
 extern const lv_image_dsc_t icon_menu_dlna;
 extern const lv_image_dsc_t icon_menu_tailscale;
-extern const lv_image_dsc_t icon_menu_tidal;
-extern const lv_image_dsc_t icon_menu_qobuz;
 extern const lv_image_dsc_t icon_menu_radio;
 extern const lv_image_dsc_t icon_menu_podcast;
 extern const lv_image_dsc_t icon_menu_jellyfin;
@@ -266,8 +263,6 @@ extern const lv_image_dsc_t icon_menu_flappy_bird;
 extern const lv_image_dsc_t icon_menu_books;
 extern const lv_image_dsc_t icon_menu_file_explorer;
 extern const lv_image_dsc_t icon_menu_metronome;
-extern const lv_image_dsc_t icon_qobuz_badge;
-extern const lv_image_dsc_t icon_tidal_badge;
 extern const lv_image_dsc_t icon_podcast_badge;
 
 #endif // ICONS_H

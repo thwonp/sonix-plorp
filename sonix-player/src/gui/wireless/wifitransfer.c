@@ -287,10 +287,10 @@ static void set_transfer(bool on) {
 	if (on) {
 		stop_playback_and_warn();
 
-		// A Qobuz or Tidal track, or a podcast episode, can be stopped only
+		// A Jellyfin or Plex track, or a podcast episode, can be stopped only
 		// because its file has not arrived yet: the download carries on and the
 		// page that owns it starts playing the moment it lands. What is in
-		// flight is dropped here, and while the server is up those three pages
+		// flight is dropped here, and while the server is up those pages
 		// ask for nothing further and resume nothing.
 		streamturn_abandon_all();
 	}

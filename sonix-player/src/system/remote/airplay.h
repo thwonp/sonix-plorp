@@ -79,7 +79,7 @@ void airplay_get_state(airplay_state_t *out);
 // there is something new rather than every tick.
 unsigned airplay_serial(void);
 
-// Hands the DAC back, so local playback -- a track on the card, Tidal, Qobuz --
+// Hands the DAC back, so local playback -- a track on the card, a server track --
 // can open it.
 //
 // It has to be asked for, because the receiver cannot tell on its own that a

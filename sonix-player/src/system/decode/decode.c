@@ -393,7 +393,7 @@ static bool adts_from_kept(adts_state_t *s, const char *path) {
 // ---------------------------------------------------------------------------
 // Files that are still downloading
 //
-// A Qobuz track starts playing while it arrives. dr_flac and dr_mp3 can read
+// A streamed track starts playing while it arrives. dr_flac and dr_mp3 can read
 // through callbacks instead of from a path, and that is all it takes:
 // growfile.c answers a read by waiting for the missing piece instead of
 // reporting end of file as soon as it reaches the end of what is there.

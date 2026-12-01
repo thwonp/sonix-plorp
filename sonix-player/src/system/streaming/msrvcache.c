@@ -17,10 +17,10 @@
 #include "src/system/core/utils.h"
 #include "src/system/core/lang.h"
 
-// Started life as a copy of qobuzcache.c. What changed: ids are strings and
-// come from several servers (hence one subdirectory per tag), the caller names
-// the extension instead of a MIME type, and only FLAC and MP3 are played while
-// they grow -- everything else is downloaded whole before start returns.
+// Ids are strings and come from several servers (hence one subdirectory per
+// tag), the caller names the extension instead of a MIME type, and only FLAC
+// and MP3 are played while they grow -- everything else is downloaded whole
+// before start returns.
 
 #define FETCH_TIMEOUT_SECS 20
 #define FETCH_CHUNK 32768
@@ -43,8 +43,8 @@ const char *msrvcache_last_error(void) { return last_error; }
 static void set_error(const char *what) { snprintf(last_error, sizeof(last_error), "%s", what ? what : ""); }
 
 // Registers with the shared turn once, at the first opportunity: from then on
-// a track requested from Qobuz or Tidal knows how to make a media-server
-// download let go, and vice versa.
+// a podcast episode requested knows how to make a media-server download let
+// go, and vice versa.
 static void register_abandon_once(void) {
 	static bool done;
 	if (!done) {
@@ -683,7 +683,8 @@ static pthread_mutex_t gen_lock = PTHREAD_MUTEX_INITIALIZER;
 // one download at a time
 //
 // The turn belongs to the device, which has one network and one card to share
-// with Qobuz, Tidal and podcasts as well, so it lives in streamturn.c. The full
+// with podcasts as well, so it lives in streamturn.c. The full
+
 // reasoning is there.
 // ---------------------------------------------------------------------------
 

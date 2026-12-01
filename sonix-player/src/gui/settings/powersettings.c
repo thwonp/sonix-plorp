@@ -317,7 +317,7 @@ void powersettings_init(gui_config_t *cfg) {
 	led_off_card = settingsrow_toggle(container, "power_led_off_in_standby", &led_off_switch, led_off_toggled_cb);
 	// No "turn Wi-Fi off in standby" entry: parking the radio is automatic, and
 	// wifi_in_use() in power.c knows on its own when not to turn it off --
-	// Qobuz, Tidal, podcasts, radio, AirPlay, DLNA, transfers.
+	// media servers, podcasts, radio, AirPlay, DLNA, transfers.
 
 	// The lock gesture for the buttons on the case (system.c).
 	settingsrow_toggle(container, "power_lock_keys_screen_off", &key_lock_switch, key_lock_toggled_cb);

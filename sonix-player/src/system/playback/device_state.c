@@ -17,10 +17,8 @@
 #include "src/system/streaming/podcast.h"
 #include "src/system/streaming/podcastcache.h"
 #include "src/system/streaming/podcaststate.h"
-#include "src/system/streaming/qobuzcache.h"
 #include "src/system/streaming/msrvcache.h"
 #include "src/system/streaming/radio.h"
-#include "src/system/streaming/tidalcache.h"
 
 #include <pthread.h>
 #include <stdio.h>
@@ -143,8 +141,7 @@ static bool remember_enabled(void) { return config_get_int("player", "remember_t
 // A track this player must not offer to come back to: a live stream has no
 // position, and a streaming cache file will not exist at the next boot.
 static bool remember_worth_saving(const device_state_t *state) {
-	return !state->live && state->current_file[0] && !qobuzcache_owns(state->current_file) &&
-		   !tidalcache_owns(state->current_file) && !msrvcache_owns(state->current_file);
+	return !state->live && state->current_file[0] && !msrvcache_owns(state->current_file);
 }
 
 void device_state_remember_restored(const char *path, double position) {
@@ -416,7 +413,7 @@ static void queue_persist(void) {
 		// empty themselves) and the next boot would restore a queue of paths
 		// that no longer exist, mixed in with the user's own tracks. Both
 		// services, for the same reason.
-		if (qobuzcache_owns(path) || tidalcache_owns(path) || msrvcache_owns(path)) {
+		if (msrvcache_owns(path)) {
 			from_stream = true;
 			break;
 		}
@@ -582,8 +579,8 @@ static void load_and_play_at(const char *filepath, double position) {
 	replaygain_load(&current_metadata);
 	apply_track_speed();
 
-	// The file may not be there yet: with Qobuz and Tidal the queue holds the
-	// whole album and playback can reach a track before its download does. The
+	// The file may not be there yet: with Jellyfin and Plex the queue holds
+	// the whole album and playback can reach a track before its download does. The
 	// registered callback takes over and restarts this once the file is ready;
 	// stop here rather than hand the decoder a path to nothing.
 	for (int i = 0; i < prepare_cb_count; i++) {

@@ -10,7 +10,7 @@
 // for radio-browser.info -- an array of flat objects, all strings and numbers
 // -- that works in twenty lines.
 //
-// Qobuz and Tidal nest four or five levels deep
+// API responses nest four or five levels deep
 //
 //     {"tracks":{"items":[{"album":{"image":{"small":"..."}},"performer":{...}}]}}
 //
@@ -20,7 +20,7 @@
 //
 // One pass fills an array of tokens in document order, each with its span in
 // the text, its child count and its parent. No string is copied until it is
-// asked for -- a Qobuz response is a hundred kilobytes or so, and copying it
+// asked for -- a server response can be a hundred kilobytes or so, and copying it
 // twice on a device with 64 MB is not free.
 //
 // The document holds a pointer to the text, not a copy: the text must stay
@@ -51,8 +51,9 @@ typedef struct {
 } json_doc_t;
 
 // How deep nesting may go before the document is rejected. Without a limit a
-// document of nothing but opening brackets takes down the stack. Qobuz and
-// Tidal never pass the fifth level.
+// document of nothing but opening brackets takes down the stack. Real APIs
+// rarely pass the fifth level.
+
 #define JSON_MAX_DEPTH 64
 
 // Parses `text`. False on malformed JSON, out of memory, or nesting past the

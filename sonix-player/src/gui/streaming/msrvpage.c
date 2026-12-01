@@ -19,7 +19,7 @@
 #include "src/gui/shell/theme.h"
 #include "src/gui/shell/toast.h"
 #include "src/gui/streaming/msrvui.h"
-#include "src/gui/streaming/qobuzart.h"
+#include "src/gui/streaming/netart.h"
 #include "src/gui/wireless/wifisettings.h"
 #include "src/system/core/lang.h"
 #include "src/system/core/utils.h"
@@ -36,13 +36,11 @@
 #include "src/system/streaming/streamturn.h"
 
 // ---------------------------------------------------------------------------
-// Media-server front end: a port of qobuzpage.c driven by an msrv_ops_t.
+// Media-server front end, driven by an msrv_ops_t.
 //
-// Same shape: one worker with a one-job slot for everything that blocks
-// (lists, starting playback), results back through gui_post(); a prefetch
-// thread of its own; a queue watchdog once a second on the GUI thread. See
-// qobuzpage.c for the long reasoning behind each piece; the comments here only
-// say what differs.
+// One worker with a one-job slot for everything that blocks (lists, starting
+// playback), results back through gui_post(); a prefetch thread of its own; a
+// queue watchdog once a second on the GUI thread.
 //
 // Two pointers to the server, never confused:
 //   * `current`: the server being BROWSED (home, search, new lists);
@@ -369,20 +367,19 @@ static void row_menu_cb(lv_event_t *e) {
 
 #define ROW_THUMB 60
 
-// Row cover art: twelve qobuzart slots shared by the visible rows (see
-// qobuzpage.c).
+// Row cover art: twelve netart slots shared by the visible rows.
 static lv_obj_t *row_thumbs[MAX_HELD];
-static char row_cover_url[MAX_HELD][QOBUZART_URL_MAX];
+static char row_cover_url[MAX_HELD][NETART_URL_MAX];
 static cover_image_t row_images[MAX_HELD];
 static bool row_has_image[MAX_HELD];
 static bool row_art_failed[MAX_HELD];
 
 static const char msrv_art_owner;
-static int slot_owner[QOBUZART_SLOTS];
+static int slot_owner[NETART_SLOTS];
 static lv_timer_t *art_timer;
 
 static bool art_any_pending(void) {
-	for (int i = 0; i < QOBUZART_SLOTS; i++) {
+	for (int i = 0; i < NETART_SLOTS; i++) {
 		if (slot_owner[i] >= 0) {
 			return true;
 		}
@@ -397,10 +394,10 @@ static void art_wake(void) {
 }
 
 static void art_release_slot(int slot) {
-	if (slot < 0 || slot >= QOBUZART_SLOTS) {
+	if (slot < 0 || slot >= NETART_SLOTS) {
 		return;
 	}
-	qobuzart_release(&msrv_art_owner, slot);
+	netart_release(&msrv_art_owner, slot);
 	slot_owner[slot] = -1;
 }
 
@@ -413,14 +410,14 @@ static void art_poll_cb(lv_timer_t *timer) {
 		return;
 	}
 
-	for (int slot = 0; slot < QOBUZART_SLOTS; slot++) {
+	for (int slot = 0; slot < NETART_SLOTS; slot++) {
 		int row = slot_owner[slot];
 		if (row < 0 || row >= MAX_HELD || !row_thumbs[row]) {
 			continue;
 		}
 		cover_image_t image;
 		bool finished = false;
-		if (!qobuzart_take(&msrv_art_owner, slot, &image, &finished)) {
+		if (!netart_take(&msrv_art_owner, slot, &image, &finished)) {
 			if (finished) {
 				row_art_failed[row] = true;
 				freed = true;
@@ -471,7 +468,7 @@ static void art_request_visible(void) {
 		}
 
 		bool queued = false;
-		for (int slot = 0; slot < QOBUZART_SLOTS && !queued; slot++) {
+		for (int slot = 0; slot < NETART_SLOTS && !queued; slot++) {
 			queued = slot_owner[slot] == row;
 		}
 		if (queued) {
@@ -479,7 +476,7 @@ static void art_request_visible(void) {
 		}
 
 		int free_slot = -1;
-		for (int slot = 0; slot < QOBUZART_SLOTS && free_slot < 0; slot++) {
+		for (int slot = 0; slot < NETART_SLOTS && free_slot < 0; slot++) {
 			if (slot_owner[slot] < 0) {
 				free_slot = slot;
 			}
@@ -490,7 +487,7 @@ static void art_request_visible(void) {
 
 		slot_owner[free_slot] = row;
 		art_wake();
-		qobuzart_request(&msrv_art_owner, free_slot, row_cover_url[row], ROW_THUMB);
+		netart_request(&msrv_art_owner, free_slot, row_cover_url[row], ROW_THUMB);
 	}
 }
 
@@ -504,7 +501,7 @@ static void list_scrolled_cb(lv_event_t *e) {
 
 // Before lv_obj_clean(): forget the rows the thumbnail pass writes to.
 static void art_forget_rows(void) {
-	for (int slot = 0; slot < QOBUZART_SLOTS; slot++) {
+	for (int slot = 0; slot < NETART_SLOTS; slot++) {
 		art_release_slot(slot);
 	}
 	for (int row = 0; row < MAX_HELD; row++) {
@@ -516,9 +513,9 @@ static void art_forget_rows(void) {
 	}
 }
 
-// Gives the decoded thumbnails back while keeping the rows (see qobuzpage.c).
+// Gives the decoded thumbnails back while keeping the rows.
 static void art_drop_pictures(void) {
-	for (int slot = 0; slot < QOBUZART_SLOTS; slot++) {
+	for (int slot = 0; slot < NETART_SLOTS; slot++) {
 		art_release_slot(slot);
 	}
 	for (int row = 0; row < MAX_HELD; row++) {
@@ -655,7 +652,7 @@ static void fill_list(int from) {
 	for (int i = from; i < result_count; i++) {
 		const msrv_item_t *it = &result_items[i];
 		char detail[400];
-		char cover[QOBUZART_URL_MAX];
+		char cover[NETART_URL_MAX];
 		if (!it->cover[0] || !list_ops->cover_url(it->cover, ROW_THUMB, cover, sizeof(cover))) {
 			cover[0] = '\0';
 		}
@@ -892,7 +889,7 @@ static void prefetch_start(void) {
 }
 
 // The track needed NOW. Abandons any other download first, never the wanted
-// one (see qobuzpage.c prefetch_urgent).
+// one.
 static void prefetch_urgent(const char *wanted_path) {
 	char tag[TAG_MAX], id[MSRV_ID_MAX];
 	if (!wanted_path || !msrvcache_track_of(wanted_path, tag, sizeof(tag), id, sizeof(id))) {
@@ -1395,7 +1392,8 @@ static void start_worker(void) {
 }
 
 // ---------------------------------------------------------------------------
-// going back: the list page keeps its own history (see qobuzpage.c)
+// going back: the list page keeps its own history
+
 // ---------------------------------------------------------------------------
 
 #define LIST_HISTORY_DEPTH 8
@@ -2002,7 +2000,7 @@ static void rebuild_home(void) {
 static void home_loaded_cb(lv_event_t *e) {
 	(void)e;
 	msrvcache_set_root(storage_sd_root());
-	qobuzart_set_root(storage_sd_root());
+	netart_set_root(storage_sd_root());
 	rebuild_home();
 }
 
@@ -2053,7 +2051,7 @@ static void build_list_page(gui_config_t *cfg) {
 }
 
 void msrvpage_init(gui_config_t *cfg) {
-	for (int i = 0; i < QOBUZART_SLOTS; i++) {
+	for (int i = 0; i < NETART_SLOTS; i++) {
 		slot_owner[i] = -1;
 	}
 
@@ -2079,7 +2077,7 @@ void msrvpage_init(gui_config_t *cfg) {
 	lv_timer_pause(art_timer);
 	art_drop_timer = lv_timer_create(art_drop_cb, ART_DROP_DELAY_MS, NULL);
 	lv_timer_pause(art_drop_timer);
-	qobuzart_set_root(storage_sd_root());
+	netart_set_root(storage_sd_root());
 
 	lv_obj_add_event_cb(msrv_home_screen, home_loaded_cb, LV_EVENT_SCREEN_LOADED, NULL);
 	switcher_attach_back_gesture(msrv_home_screen);

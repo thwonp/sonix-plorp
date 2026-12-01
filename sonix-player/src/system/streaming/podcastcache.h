@@ -6,34 +6,31 @@
 
 // Podcast episodes downloaded to the card and then played like any other file.
 //
-// The third twin of qobuzcache.h and tidalcache.h, and the reasons for
-// downloading instead of decoding on the fly are the same: decoder_open() wants
-// a path, seeking inside an episode requires going backwards, and with the file
-// on disk the queue, the equalizer, ReplayGain and the progress bar work with
-// no extra code. See qobuzcache.h for the full reasoning.
+// The twin of msrvcache.h, and the reasons for downloading instead of decoding
+// on the fly are the same: decoder_open() wants a path, seeking inside an
+// episode requires going backwards, and with the file on disk the queue, the
+// equalizer, ReplayGain and the progress bar work with no extra code. See
+// msrvcache.h for the full reasoning.
 //
-// What differs from the other two:
-//
-// Little, which is good news: an episode has a direct URL and only needs
-// downloading. No per-track signature as on Qobuz, no segments to reassemble as
-// on Tidal. The differences are elsewhere:
+// What differs from it:
 //
 //   * an episode lasts an hour, not three minutes. The cache ceiling is higher
 //     accordingly, and pruning by last listen matters more: three episodes fill
-//     what on Qobuz would be an album;
+//     what for a server would be an album;
 //   * the sidecar keeps the podcast id instead of the album id. That is what
 //     makes "Show podcast" work in the track menu.
 //
-// Separate directory, as for the other two and for the same reason: the three
+// Separate directory, as for the server cache and for the same reason: the
 // catalogues number independently, so in a single directory episode 12345678
-// and Tidal track 12345678 would collide on one file. Distinct directories make
+// and server track 12345678 would collide on one file. Distinct directories make
 // that impossible by construction and give *_owns() a clean answer, which is
 // how the player knows which badge to draw.
 
 #define PODCASTCACHE_DIR ".local/podcast-cache"
 
 // How large the cache may grow before the oldest episodes are dropped. Two GB
-// rather than the other two caches' one: a 128 kbps episode runs an hour and
+// rather than the server cache's one: a 128 kbps episode runs an hour and
+
 // weighs about 60 MB, so one GB is roughly fifteen episodes, too few for anyone
 // following four or five podcasts.
 //

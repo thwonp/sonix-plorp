@@ -20,7 +20,7 @@
 #include "src/gui/nowplaying/coverloader.h"
 #include "src/gui/streaming/podcastcard.h"
 #include "src/gui/streaming/podcastopml.h"
-#include "src/gui/streaming/qobuzart.h"
+#include "src/gui/streaming/netart.h"
 #include "src/gui/shell/settingsrow.h"
 #include "src/gui/shell/spinner.h"
 #include "src/gui/shell/switcher.h"
@@ -47,8 +47,8 @@
 // ---------------------------------------------------------------------------
 // Podcasts, up front.
 //
-// The same shape as the Qobuz and Tidal pages, deliberately: opening all three
-// must not mean learning three interfaces. The same ground rule therefore
+// The same shape as the media-server pages, deliberately: opening each must
+// not mean learning another interface. The same ground rule therefore
 // holds -- everything that talks to the network BLOCKS, so it cannot run on the
 // GUI thread: one worker, one slot for the job to do, and results handed back
 // with gui_post().
@@ -59,7 +59,7 @@
 //     that is all. No login page, no token to renew, and "my podcasts" is a
 //     list kept on the card (podcastsubs.h) rather than something living on the
 //     service;
-//   * nothing is fetched ahead. Qobuz and Tidal download the NEXT track while
+//   * nothing is fetched ahead. A media server downloads the NEXT track while
 //     the current one plays, because a track is five megabytes. An episode is
 //     sixty and runs an hour: fetching ahead would fill the card with material
 //     that may never be heard. What is needed is fetched when it is needed;
@@ -319,9 +319,9 @@ static void build_busy_layer(void) {
 // the row covers
 //
 // The loader has twelve slots and there can be sixty rows: they go to the rows
-// that are VISIBLE and change hands as the list scrolls. The loader is Qobuz's
-// and suits fine -- it names its images after the MD5 of the address, so two
-// services cannot tread on each other even by accident (see qobuzart.h).
+// that are VISIBLE and change hands as the list scrolls. The loader is the
+// shared one -- it names its images after the MD5 of the address, so two
+// services cannot tread on each other even by accident (see netart.h).
 // ---------------------------------------------------------------------------
 
 #define ROW_THUMB 60
@@ -334,7 +334,7 @@ static lv_obj_t *list_empty;
 // what the worker is working on, and while an episode downloads that job is
 // JOB_UPNEXT -- but the screen still holds the list with its tappable rows.
 // Whatever answers a tap has to look at what is visible, not at what is being
-// done. (qobuzpage.c does the same, under the same name.)
+// done.
 static job_kind_t list_kind;
 
 // Paging, as in the radio: the last request came back full to the limit, so
@@ -392,7 +392,7 @@ static int followed_on_card[PODCASTSUBS_MAX];
 // scroll.
 static lv_obj_t *list_body;
 
-static char row_cover_url[PODCAST_MAX_HELD][QOBUZART_URL_MAX];
+static char row_cover_url[PODCAST_MAX_HELD][NETART_URL_MAX];
 static cover_image_t row_images[PODCAST_MAX_HELD];
 static bool row_has_image[PODCAST_MAX_HELD];
 
@@ -422,8 +422,8 @@ static const char podcast_art_owner;
 
 // The last of the loader's slots is the cover at the head of a podcast's page
 // (podcastcard.c); the rows share the others.
-#define ROW_ART_SLOTS (QOBUZART_SLOTS - 1)
-#define HERO_ART_SLOT (QOBUZART_SLOTS - 1)
+#define ROW_ART_SLOTS (NETART_SLOTS - 1)
+#define HERO_ART_SLOT (NETART_SLOTS - 1)
 
 static int slot_owner[ROW_ART_SLOTS];
 static lv_timer_t *art_timer;
@@ -469,7 +469,7 @@ static void art_release_slot(int slot) {
 	if (slot < 0 || slot >= ROW_ART_SLOTS) {
 		return;
 	}
-	qobuzart_release(&podcast_art_owner, slot);
+	netart_release(&podcast_art_owner, slot);
 	slot_owner[slot] = -1;
 }
 
@@ -581,7 +581,7 @@ static void art_poll_cb(lv_timer_t *timer) {
 		}
 		cover_image_t image;
 		bool finished = false;
-		if (!qobuzart_take(&podcast_art_owner, slot, &image, &finished)) {
+		if (!netart_take(&podcast_art_owner, slot, &image, &finished)) {
 			if (finished) {
 				// Failed: this address is never requested again.
 				fail_cover(row);
@@ -716,7 +716,7 @@ static void art_request_visible(void) {
 
 		slot_owner[free_slot] = row;
 		art_wake();
-		qobuzart_request(&podcast_art_owner, free_slot, row_cover_url[row], ROW_THUMB);
+		netart_request(&podcast_art_owner, free_slot, row_cover_url[row], ROW_THUMB);
 	}
 }
 
@@ -1208,7 +1208,7 @@ static void fill_list(int from) {
 // the list history
 //
 // Every list lives on ONE screen, so the global screen manager has nothing to
-// stack: this page keeps the stack itself. Taken from tidalpage.c: a step is
+// stack: this page keeps the stack itself. A step is
 // committed only once the result has really arrived, since committing it at
 // request time would leave the history pointing at a page nobody ever saw.
 // ---------------------------------------------------------------------------
@@ -1297,8 +1297,7 @@ static void busy_show(void);
 // inflight_is_back stays raised until list_nav_commit() reads it. run() only
 // hands the job to the worker; the commit happens much later, when the result
 // comes back from the network, and a flag lowered straight after run() would
-// have the back step stacked as a step forward. tidalpage.c does it the same
-// way.
+// have the back step stacked as a step forward.
 // The guard's peek, for the back swipe: is there a rung to consume inside the
 // page? It moves nothing -- it only keeps another screen's page from being
 // drawn under the finger.
@@ -1411,7 +1410,7 @@ static void maybe_load_more(void) {
 // ---------------------------------------------------------------------------
 // waiting for an episode to come down
 //
-// Much simpler than on Qobuz and Tidal, for the reason given at the top of the
+// Much simpler than on a media server, for the reason given at the top of the
 // file: nothing is fetched ahead. There is one request at a time, and it is
 // always "the episode needed NOW".
 // ---------------------------------------------------------------------------
@@ -2027,7 +2026,7 @@ static void *worker_main(void *arg) {
 		result_error[0] = '\0';
 
 		// Playback does not clear the list on this page: it stays on screen
-		// with its tappable rows. Same rule as qobuzpage.c.
+		// with its tappable rows.
 		result_kind = job.kind;
 
 		// How many entries in all. The catalogue does not page with an offset, so
@@ -2870,14 +2869,14 @@ void podcastpage_hero_request(const char *url, int size) {
 	if (!url || !url[0]) {
 		return;
 	}
-	qobuzart_request(&podcast_art_owner, HERO_ART_SLOT, url, size);
+	netart_request(&podcast_art_owner, HERO_ART_SLOT, url, size);
 }
 
 bool podcastpage_hero_take(cover_image_t *out, bool *finished) {
-	return qobuzart_take(&podcast_art_owner, HERO_ART_SLOT, out, finished);
+	return netart_take(&podcast_art_owner, HERO_ART_SLOT, out, finished);
 }
 
-void podcastpage_hero_release(void) { qobuzart_release(&podcast_art_owner, HERO_ART_SLOT); }
+void podcastpage_hero_release(void) { netart_release(&podcast_art_owner, HERO_ART_SLOT); }
 
 // ---------------------------------------------------------------------------
 // the page: pills on top, list below
@@ -3691,7 +3690,7 @@ static void search_accept_cb(lv_event_t *e) {
 	run(&job);
 }
 
-// Copied line for line from Tidal's, deliberately: search in this player has
+// The same as every other search page, deliberately: search in this player has
 // one shape -- the 62-high field with 12 radius, the x on the right edge, the
 // 316-high keyboard below -- and a page that invents another is instantly not
 // of this house.
@@ -3738,8 +3737,10 @@ static void build_search_page(gui_config_t *cfg) {
 	// Room for it, so a long query does not run underneath.
 	lv_obj_set_style_pad_right(search_field, 60, 0);
 
-	// No search-type pills, unlike Qobuz and Tidal: there the search runs over
-	// tracks, albums and artists, here there is one thing only to search for.
+	// No search-type pills, unlike the media-server pages: there the search
+	// runs over tracks, albums and artists, here there is one thing only to
+	// search for.
+
 	search_keyboard =
 		keyboard_create(search_screen, cfg->screen_width, 316, search_field, NULL, "ok", search_accept_cb, NULL);
 	switcher_attach_back_gesture(search_screen);
@@ -3866,11 +3867,8 @@ static lv_obj_t *corner_button(gui_config_t *cfg, int slot, const lv_image_dsc_t
 	return button;
 }
 
-// Written out rather than borrowed: the function of this name in tidalpage.c is
-// a static of that file. Calling it from here compiles on the host, where the
-// preprocessor removes the branch that uses it, and does not link on the
-// device.
 static bool network_up(void) {
+
 #ifdef HOST_BUILD
 	return true; // the simulator runs on a machine with a network and no wlan0
 #else
@@ -5036,7 +5034,7 @@ void podcastpage_init(gui_config_t *cfg) {
 	lv_timer_pause(art_drop_timer);
 	art_timer = lv_timer_create(art_poll_cb, 120, NULL);
 	lv_timer_pause(art_timer);
-	qobuzart_set_root(storage_sd_root());
+	netart_set_root(storage_sd_root());
 
 	podcastcache_set_root(storage_sd_root());
 	podcastsubs_set_root(storage_sd_root());

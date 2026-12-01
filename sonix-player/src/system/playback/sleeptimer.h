@@ -28,7 +28,7 @@
 // so a slow tick with the screen dark loses nothing: the tick only asks what
 // time it is now.
 typedef enum {
-	SLEEPTIMER_MUSIC = 0, // the card, Tidal and Qobuz: one transport, one timer
+	SLEEPTIMER_MUSIC = 0, // the card and media servers: one transport, one timer
 	SLEEPTIMER_AUDIOBOOK,
 	SLEEPTIMER_PODCAST,
 	SLEEPTIMER_COUNT,

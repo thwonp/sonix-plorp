@@ -17,7 +17,7 @@
 #include "src/gui/shell/theme.h"
 #include "src/gui/shell/toast.h"
 #include "src/gui/streaming/msrvui.h"
-#include "src/gui/streaming/qobuzart.h"
+#include "src/gui/streaming/netart.h"
 #include "src/gui/wireless/wifisettings.h"
 #include "src/system/core/lang.h"
 #include "src/system/device/system.h"
@@ -30,8 +30,8 @@
 #define MAX_HELD (4 * PAGE_LIMIT)
 #define ROW_THUMB 60
 #define BOOK_COVER 240
-#define LIST_SLOTS (QOBUZART_SLOTS - 1) // the last slot is the book page's cover
-#define BOOK_SLOT (QOBUZART_SLOTS - 1)
+#define LIST_SLOTS (NETART_SLOTS - 1) // the last slot is the book page's cover
+#define BOOK_SLOT (NETART_SLOTS - 1)
 #define HISTORY_DEPTH 8
 
 lv_obj_t *abs_home_screen;
@@ -63,18 +63,18 @@ static void duration_text(int seconds, char *out, size_t size) {
 }
 
 // ---------------------------------------------------------------------------
-// Covers: qobuzart slots, one owner for the list and the book page
+// Covers: netart slots, one owner for the list and the book page
 // ---------------------------------------------------------------------------
 
 static const char art_owner;
 static lv_timer_t *art_timer;
-static int slot_row[QOBUZART_SLOTS]; // list row, or -1; BOOK_SLOT: 0 while asked
+static int slot_row[NETART_SLOTS]; // list row, or -1; BOOK_SLOT: 0 while asked
 
 static lv_obj_t *list_container;
 static lv_obj_t *list_title;
 static lv_obj_t *list_empty;
 static lv_obj_t *row_thumbs[MAX_HELD];
-static char row_cover[MAX_HELD][QOBUZART_URL_MAX];
+static char row_cover[MAX_HELD][NETART_URL_MAX];
 static cover_image_t row_images[MAX_HELD];
 static bool row_has_image[MAX_HELD];
 static bool row_art_done[MAX_HELD];
@@ -96,7 +96,7 @@ static void art_request_visible(void);
 
 static void art_poll_cb(lv_timer_t *t) {
 	bool any = false, freed = false;
-	for (int slot = 0; slot < QOBUZART_SLOTS; slot++) {
+	for (int slot = 0; slot < NETART_SLOTS; slot++) {
 		int row = slot_row[slot];
 		if (row < 0) {
 			continue;
@@ -104,7 +104,7 @@ static void art_poll_cb(lv_timer_t *t) {
 		any = true;
 		cover_image_t image;
 		bool finished = false;
-		if (!qobuzart_take(&art_owner, slot, &image, &finished)) {
+		if (!netart_take(&art_owner, slot, &image, &finished)) {
 			if (finished) {
 				if (slot != BOOK_SLOT && row < MAX_HELD) {
 					row_art_done[row] = true;
@@ -141,7 +141,7 @@ static void art_poll_cb(lv_timer_t *t) {
 
 static void art_release_list(void) {
 	for (int slot = 0; slot < LIST_SLOTS; slot++) {
-		qobuzart_release(&art_owner, slot);
+		netart_release(&art_owner, slot);
 		slot_row[slot] = -1;
 	}
 }
@@ -179,7 +179,7 @@ static void art_request_visible(void) {
 		}
 		slot_row[free_slot] = row;
 		lv_timer_resume(art_timer);
-		qobuzart_request(&art_owner, free_slot, row_cover[row], ROW_THUMB);
+		netart_request(&art_owner, free_slot, row_cover[row], ROW_THUMB);
 	}
 }
 
@@ -276,7 +276,7 @@ static void make_row(const abs_item_t *it, int index) {
 		char length[32];
 		duration_text(it->duration, length, sizeof(length));
 		snprintf(detail, sizeof(detail), "%s%s%s", it->author, it->author[0] && length[0] ? " \xC2\xB7 " : "", length);
-		char url[QOBUZART_URL_MAX];
+		char url[NETART_URL_MAX];
 		if (abs_cover_url(it->id, ROW_THUMB, url, sizeof(url))) {
 			lv_obj_t *thumb = lv_image_create(row);
 			lv_obj_set_size(thumb, ROW_THUMB, ROW_THUMB);
@@ -546,17 +546,17 @@ static void book_fill(void) {
 	lv_label_set_text(book_facts, facts);
 	lv_label_set_text(book_summary, book.description ? book.description : "");
 
-	qobuzart_release(&art_owner, BOOK_SLOT);
+	netart_release(&art_owner, BOOK_SLOT);
 	cover_free(&book_image);
 	book_has_image = false;
 	lv_image_set_src(book_cover, &icon_book_headphones);
 	lv_obj_add_style(book_cover, &theme_style_icon, 0);
 	lv_obj_set_style_image_recolor_opa(book_cover, LV_OPA_COVER, 0);
-	char url[QOBUZART_URL_MAX];
+	char url[NETART_URL_MAX];
 	if (abs_cover_url(book.id, BOOK_COVER, url, sizeof(url))) {
 		slot_row[BOOK_SLOT] = 0;
 		lv_timer_resume(art_timer);
-		qobuzart_request(&art_owner, BOOK_SLOT, url, BOOK_COVER);
+		netart_request(&art_owner, BOOK_SLOT, url, BOOK_COVER);
 	}
 	book_refresh();
 }
@@ -1020,7 +1020,7 @@ static void rebuild_home(void) {
 
 static void home_loaded_cb(lv_event_t *e) {
 	(void)e;
-	qobuzart_set_root(storage_sd_root());
+	netart_set_root(storage_sd_root());
 	rebuild_home();
 }
 
@@ -1047,7 +1047,7 @@ static lv_obj_t *corner_button(lv_obj_t *screen, gui_config_t *cfg, const lv_ima
 
 void abspage_init(gui_config_t *cfg) {
 	msrvui_init(cfg);
-	for (int i = 0; i < QOBUZART_SLOTS; i++) {
+	for (int i = 0; i < NETART_SLOTS; i++) {
 		slot_row[i] = -1;
 	}
 

@@ -15,14 +15,6 @@
 // So they sit in a file on the rootfs, which whoever assembles the firmware puts
 // alongside the other resource files. It is written as an INI:
 //
-//     [qobuz]
-//     app_id = ...
-//     app_secret = ...
-//
-//     [tidal]
-//     client_id = ...
-//     client_secret = ...
-//
 //     [podcast]
 //     api_key = ...
 //     api_secret = ...
@@ -58,10 +50,7 @@
 void streamkeys_init(void);
 
 // NULL when absent. The pointers stay valid for the life of the program.
-const char *streamkeys_qobuz_app_id(void);
-const char *streamkeys_qobuz_app_secret(void);
-const char *streamkeys_tidal_client_id(void);
-const char *streamkeys_tidal_client_secret(void);
+
 // Podcast Index. This pair identifies this player rather than a HiBy
 // application: it is requested free on podcastindex.org, and each request is
 // signed with the SHA-1 of key + secret + time. Same rule as the other two:

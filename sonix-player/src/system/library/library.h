@@ -330,12 +330,9 @@ void library_album_title(const char *value, char *out, size_t size);
 // found.
 bool library_album_same(const char *a, const char *b);
 
-// The album a track belongs to, as its name. False when the file is not
-// indexed or carries no album tag.
-bool library_track_album(const char *path, char *out, size_t out_size);
-
-// The same album as a value that names the record and not every album of its
-// name: what "Show album" opens.
+// The album a track belongs to, as a value that names the record and not
+// every album of its name: what "Show album" opens. False when the file is
+// not indexed or carries no album tag.
 bool library_track_album_value(const char *path, char *out, size_t out_size);
 
 // Finds indexed tracks by file name alone -- the whole batch in one pass over

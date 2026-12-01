@@ -43,10 +43,6 @@
 #include "src/system/playback/sleeptimer.h"
 #include "src/system/device/power.h"
 #include "src/system/streaming/msrvsync.h"
-#include "src/system/streaming/qobuzcache.h"
-#include "src/system/streaming/qobuzsync.h"
-#include "src/system/streaming/tidalcache.h"
-#include "src/system/streaming/tidalsync.h"
 #include "src/system/streaming/radio.h"
 #include "src/system/remote/dlna.h"
 #include "src/system/remote/sonixlink.h"
@@ -400,8 +396,6 @@ static void refresh_now_playing_card(void) {
 	// there is no file to look up in the music library.
 	radio_station_t station;
 	bool fav;
-	long qobuz_id = 0;
-	long tidal_id = 0;
 	char msrv_tag[16], msrv_id[MSRV_ID_MAX];
 	if (radio_current_station(&station)) {
 		fav = radio_fav_contains(station.uuid);
@@ -409,22 +403,6 @@ static void refresh_now_playing_card(void) {
 		// On a podcast the star reports whether the feed is followed, exactly as
 		// the player's star does.
 		fav = podcastsubs_is_followed(podcast_feed_id);
-	} else if (state.current_file[0] && (tidal_id = tidalcache_track_id(state.current_file)) > 0) {
-		// Same reasoning as the Qobuz case below: the star must report what is on
-		// the account, not what is in the local database.
-		//
-		// The local mirror is also refreshed, because it may not be populated
-		// yet: the control centre can be opened on a Tidal track without the
-		// player ever having been visited, and an empty star on a track that is
-		// a favourite turns the next tap into an "add" for something already
-		// added.
-		fav = tidalsync_is_favorite(tidal_id);
-		tidalsync_favorites_refresh(NULL);
-	} else if (state.current_file[0] && (qobuz_id = qobuzcache_track_id(state.current_file)) > 0) {
-		// A Qobuz track: the star reports the account state, like the player's.
-		// Reading the local database here would draw a star that disagrees with
-		// the one a tap fills.
-		fav = qobuzsync_is_favorite(qobuz_id);
 	} else if (!state.live && msrvsync_track_of(state.current_file, msrv_tag, sizeof(msrv_tag), msrv_id, sizeof(msrv_id))) {
 		// A Jellyfin or Plex track: the server's favourite, as on the player.
 		fav = msrvsync_is_favourite(msrv_tag, msrv_id, NULL);
@@ -861,7 +839,7 @@ static void repeat_cb(lv_event_t *e) {
 	refresh_repeat_icon();
 }
 
-// Result of a Qobuz star, delivered by the qobuzsync worker. Same contract as
+// Result of a server star, delivered by the msrvsync worker. Same contract as
 // the player's star: success needs no message, since the filled star already
 // says it, but failure does, because the star filled on touch and now empties
 // again. Reported on the GUI thread via gui_post, never from the worker.
@@ -876,25 +854,12 @@ static void qp_fav_error_async(void *user) {
 	player_refresh_now_playing();
 }
 
-static void qp_fav_done(bool ok, const char *error, void *user) {
-	(void)user;
-	snprintf(qp_fav_error, sizeof(qp_fav_error), "%s",
-			 ok ? "" : (error && error[0] ? error : tr("qobuz_favourites_failed")));
-	gui_post(qp_fav_error_async, NULL);
-}
-
 static void qp_msrv_fav_done(bool ok, void *user) {
 	(void)user;
 	snprintf(qp_fav_error, sizeof(qp_fav_error), "%s", ok ? "" : tr("msrv_change_refused"));
 	gui_post(qp_fav_error_async, NULL);
 }
 
-static void qp_tidal_fav_done(bool ok, const char *error, void *user) {
-	(void)user;
-	snprintf(qp_fav_error, sizeof(qp_fav_error), "%s",
-			 ok ? "" : (error && error[0] ? error : tr("tidal_favourites_failed")));
-	gui_post(qp_fav_error_async, NULL);
-}
 
 static void star_cb(lv_event_t *e) {
 	(void)e;
@@ -932,32 +897,14 @@ static void star_cb(lv_event_t *e) {
 		return;
 	}
 
-	// A Qobuz track: the star goes to the account favourites, like the player's,
-	// and not to the local database, which would store the path of a cache file
-	// that is gone twenty tracks later.
-	long qobuz_id = qobuzcache_track_id(state.current_file);
-	if (qobuz_id > 0) {
-		bool want = !qobuzsync_is_favorite(qobuz_id);
-		qobuzsync_favorite_toggle(qobuz_id, want, qp_fav_done, NULL);
-		refresh_now_playing_card(); // the local mirror already flipped, so redraw at once
-		player_refresh_now_playing();
-		return;
-	}
-
-	long tidal_id = tidalcache_track_id(state.current_file);
-	if (tidal_id > 0) {
-		bool want = !tidalsync_is_favorite(tidal_id);
-		tidalsync_favorite_toggle(tidal_id, want, qp_tidal_fav_done, NULL);
-		refresh_now_playing_card();
-		player_refresh_now_playing();
-		return;
-	}
-
+	// A Jellyfin or Plex track: the star goes to the server's favourites, like
+	// the player's, not to the local database.
 	char msrv_tag[16], msrv_id[MSRV_ID_MAX];
 	if (msrvsync_track_of(state.current_file, msrv_tag, sizeof(msrv_tag), msrv_id, sizeof(msrv_id))) {
 		bool want = !msrvsync_is_favourite(msrv_tag, msrv_id, NULL);
 		msrvsync_favourite_set(msrv_tag, msrv_id, false, want, qp_msrv_fav_done, NULL);
-		refresh_now_playing_card();
+		refresh_now_playing_card(); // the local mirror already flipped, so redraw at once
+
 		player_refresh_now_playing();
 		return;
 	}
