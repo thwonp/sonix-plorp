@@ -3728,7 +3728,6 @@ static bool lines_write(const char *file, const char *const *names, int count) {
 #define ARTIST_EXCEPTIONS_DEFAULT "AC/DC"
 #define ARTIST_SEPARATORS_DEFAULT                                                                                    \
 	(LIBRARY_SPLIT_SEMICOLON | LIBRARY_SPLIT_SLASH | LIBRARY_SPLIT_AMPERSAND | LIBRARY_SPLIT_FEAT)
-#define GENRE_SEPARATORS_DEFAULT (LIBRARY_SPLIT_SEMICOLON | LIBRARY_SPLIT_SLASH | LIBRARY_SPLIT_COMMA)
 
 bool library_split_artists(void) { return config_get_bool("library", "split_artists", false); }
 
@@ -3743,22 +3742,6 @@ unsigned library_artist_separators(void) {
 
 void library_set_artist_separators(unsigned separators) {
 	config_set_int("library", "artist_separators", (long)separators);
-	config_save();
-}
-
-bool library_split_genres(void) { return config_get_bool("library", "split_genres", false); }
-
-void library_set_split_genres(bool on) {
-	config_set_bool("library", "split_genres", on);
-	config_save();
-}
-
-unsigned library_genre_separators(void) {
-	return (unsigned)config_get_int("library", "genre_separators", GENRE_SEPARATORS_DEFAULT);
-}
-
-void library_set_genre_separators(unsigned separators) {
-	config_set_int("library", "genre_separators", (long)separators);
 	config_save();
 }
 
@@ -3801,7 +3784,6 @@ void library_set_detect_retagged(bool on) {
 typedef struct {
 	unsigned artist_separators;		  // 0: artists are not split
 	unsigned album_artist_separators; // 0: album artists are not split
-	unsigned genre_separators;		  // 0: genres are not split
 	char **exceptions;
 	int exception_count;
 	bool join_albums;
@@ -3821,7 +3803,6 @@ static void rules_load(scan_rules_t *r) {
 	r->exception_count = 0;
 	r->artist_separators = library_split_artists() ? library_artist_separators() : 0;
 	r->album_artist_separators = r->artist_separators && library_split_album_artists() ? r->artist_separators : 0;
-	r->genre_separators = library_split_genres() ? library_genre_separators() : 0;
 	if (r->artist_separators) {
 		r->exceptions = library_artist_exceptions(&r->exception_count);
 	}
@@ -3844,7 +3825,9 @@ static void rules_signature(const scan_rules_t *r, char *out, size_t size) {
 	if (r->album_artist_separators) {
 		snprintf(album_artists, sizeof(album_artists), "/b%u", r->album_artist_separators);
 	}
-	snprintf(out, size, "a%u/g%u/j%d/x%08x%s", r->artist_separators, r->genre_separators, r->join_albums ? 1 : 0,
+	// "g0": genres were once splittable too; kept so an index filed then, with
+	// genres whole, still reads as filed under the same settings.
+	snprintf(out, size, "a%u/g0/j%d/x%08x%s", r->artist_separators, r->join_albums ? 1 : 0,
 			 r->artist_separators ? (unsigned)hash : 0u, album_artists);
 }
 
@@ -4301,7 +4284,7 @@ static void insert_track(const char *path, const char *filename, const song_meta
 	run_lookup(stmt_album, tags->album);
 	lookup_names(stmt_artist, stmt_artist_link, path, tags->artist, rules.artist_separators, rules.exceptions,
 				 rules.exception_count);
-	lookup_names(stmt_genre, stmt_genre_link, path, tags->genre, rules.genre_separators, NULL, 0);
+	lookup_names(stmt_genre, stmt_genre_link, path, tags->genre, 0, NULL, 0);
 	lookup_names(stmt_album_artist, stmt_album_artist_link, path, album_artist, rules.album_artist_separators,
 				 rules.exceptions, rules.exception_count);
 
@@ -6549,7 +6532,7 @@ static bool reorganize_run(void) {
 		relink("artist", "ARTIST_LINK", &stmt_artist, rules.artist_separators, rules.exceptions, rules.exception_count);
 		relink("album_artist", "ALBUM_ARTIST_LINK", &stmt_album_artist, rules.album_artist_separators, rules.exceptions,
 			   rules.exception_count);
-		relink("genre", "GENRE_LINK", &stmt_genre, rules.genre_separators, NULL, 0);
+		relink("genre", "GENRE_LINK", &stmt_genre, 0, NULL, 0);
 
 		int count = 0;
 		char **albums = album_names("SELECT DISTINCT album FROM MEDIA_TABLE WHERE album <> ''", &count);

@@ -1139,7 +1139,6 @@ static bool organize_changed;
 static void organize_touched(void) { organize_changed = true; }
 
 static lv_obj_t *split_artists_switch, *split_artists_pills;
-static lv_obj_t *split_genres_switch, *split_genres_pills;
 static lv_obj_t *unsplit_row;
 static lv_obj_t *split_album_artists_row, *split_album_artists_switch;
 static lv_obj_t *join_albums_switch;
@@ -1161,21 +1160,12 @@ static const split_pill_t SPLIT_ARTIST_PILLS[] = {
 	{"with", LIBRARY_SPLIT_WITH},
 	{"and", LIBRARY_SPLIT_AND},
 };
-static const split_pill_t SPLIT_GENRE_PILLS[] = {
-	{";", LIBRARY_SPLIT_SEMICOLON},
-	{"/", LIBRARY_SPLIT_SLASH},
-	{",", LIBRARY_SPLIT_COMMA},
-};
 #define SPLIT_ARTIST_COUNT (int)(sizeof(SPLIT_ARTIST_PILLS) / sizeof(SPLIT_ARTIST_PILLS[0]))
-#define SPLIT_GENRE_COUNT (int)(sizeof(SPLIT_GENRE_PILLS) / sizeof(SPLIT_GENRE_PILLS[0]))
 static lv_obj_t *split_artist_pill[SPLIT_ARTIST_COUNT];
-static lv_obj_t *split_genre_pill[SPLIT_GENRE_COUNT];
 
 static void organize_refresh(void) {
 	bool artists = library_split_artists();
-	bool genres = library_split_genres();
 	unsigned a = library_artist_separators();
-	unsigned g = library_genre_separators();
 
 	lv_obj_set_state(split_artists_switch, LV_STATE_CHECKED, artists);
 	lv_obj_set_hidden(split_artists_pills, !artists);
@@ -1184,11 +1174,6 @@ static void organize_refresh(void) {
 	lv_obj_set_state(split_album_artists_switch, LV_STATE_CHECKED, library_split_album_artists());
 	for (int i = 0; i < SPLIT_ARTIST_COUNT; i++) {
 		settingsrow_pill_active(split_artist_pill[i], (a & SPLIT_ARTIST_PILLS[i].bit) != 0);
-	}
-	lv_obj_set_state(split_genres_switch, LV_STATE_CHECKED, genres);
-	lv_obj_set_hidden(split_genres_pills, !genres);
-	for (int i = 0; i < SPLIT_GENRE_COUNT; i++) {
-		settingsrow_pill_active(split_genre_pill[i], (g & SPLIT_GENRE_PILLS[i].bit) != 0);
 	}
 	lv_obj_set_state(join_albums_switch, LV_STATE_CHECKED, library_join_albums());
 }
@@ -1204,12 +1189,6 @@ static void split_album_artists_cb(lv_event_t *e) {
 	organize_touched();
 }
 
-static void split_genres_cb(lv_event_t *e) {
-	library_set_split_genres(lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED));
-	organize_touched();
-	organize_refresh();
-}
-
 // The pills are switches of their own: any number of separators at once.
 static void split_artist_pill_cb(lv_event_t *e) {
 	if (player_sheet_drag_active() || switcher_back_drag_active()) {
@@ -1217,16 +1196,6 @@ static void split_artist_pill_cb(lv_event_t *e) {
 	}
 	unsigned bit = (unsigned)(uintptr_t)lv_event_get_user_data(e);
 	library_set_artist_separators(library_artist_separators() ^ bit);
-	organize_touched();
-	organize_refresh();
-}
-
-static void genre_pill_cb(lv_event_t *e) {
-	if (player_sheet_drag_active() || switcher_back_drag_active()) {
-		return;
-	}
-	unsigned bit = (unsigned)(uintptr_t)lv_event_get_user_data(e);
-	library_set_genre_separators(library_genre_separators() ^ bit);
 	organize_touched();
 	organize_refresh();
 }
@@ -1284,12 +1253,6 @@ static void build_scan_page(gui_config_t *cfg) {
 	unsplit_row = settingsrow_add(container, "musicsettings_unsplit_artists", NULL, switch_screen_cb,
 								  artistexceptions_screen);
 
-	settingsrow_toggle_pills(container, "musicsettings_split_genres", split_genres_cb, &split_genres_switch,
-							 &split_genres_pills);
-	for (int i = 0; i < SPLIT_GENRE_COUNT; i++) {
-		split_genre_pill[i] =
-			settingsrow_pill_text(split_genres_pills, SPLIT_GENRE_PILLS[i].text, (int)SPLIT_GENRE_PILLS[i].bit, genre_pill_cb);
-	}
 	option_note(container, "musicsettings_split_note");
 
 	settingsrow_toggle(container, "musicsettings_join_albums", &join_albums_switch, join_albums_cb);

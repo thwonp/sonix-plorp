@@ -121,11 +121,6 @@ void library_set_artist_separators(unsigned separators);
 bool library_split_album_artists(void);
 void library_set_split_album_artists(bool on);
 
-// [library] split_genres (off) and genre_separators (; / ,).
-bool library_split_genres(void);
-void library_set_split_genres(bool on);
-unsigned library_genre_separators(void);
-void library_set_genre_separators(unsigned separators);
 
 // The artists never split, wherever they appear in a tag ("AC/DC"), matched
 // without regard to case. Kept in artist_exceptions.txt beside
