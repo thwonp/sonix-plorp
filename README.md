@@ -288,7 +288,7 @@ assets/R1/
 │           ├── components/
 │           │   ├── system-info.json     required: names the player, and the packer writes to it
 │           │   └── GB*-Database.dat     the Game Boy ROM databases
-│           ├── fonts/               default.otf, bold.otf, then japanese, korean, thai, arabic and hebrew .otf, each with a -bold
+│           ├── fonts/               default.otf, bold.otf, then korean, thai, arabic and hebrew .otf, each with a -bold
 │           └── gui/                 some of the .png assets the UI loads at runtime (Flappy Bird, the remap pictures,
 │                                    the donation QR codes) - the rest are inside the binary.
 └── module_driver/                   the open-source modules and the changed load scripts
@@ -473,7 +473,7 @@ sonix-player/
 ├── sonix-player/                    
 │   ├── assets/                      
 │   │   ├── gui/                     some of the .png assets the UI loads at runtime - the rest are inside the binary.
-│   │   ├── fonts/                   the faces: default, bold, Japanese, etc.
+│   │   ├── fonts/                   the faces: default, bold, Korean, etc.
 │   │   └── icons/                   237 SVGs and PNGs, baked into src/gui/shell/icons.c
 │   │   
 │   │
