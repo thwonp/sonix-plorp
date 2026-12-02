@@ -14,6 +14,7 @@
 #include <errno.h>
 #include <math.h>
 #include <ftw.h>
+#include <ctype.h>
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -820,6 +821,123 @@ static void filter_value(const char *id, char *out, size_t size) {
 	http_url_encode(b64, out, size);
 }
 
+static bool contains_nocase(const char *hay, const char *needle) {
+	size_t n = strlen(needle);
+	for (const char *p = hay; *p; p++) {
+		size_t i = 0;
+		while (i < n && p[i] && tolower((unsigned char)p[i]) == tolower((unsigned char)needle[i])) {
+			i++;
+		}
+		if (i == n) {
+			return true;
+		}
+	}
+	return n == 0;
+}
+
+// Keeps a match: the first `offset` are skipped (pages already shown), then up
+// to `limit`; one more says there are more. False when the page is full.
+typedef struct {
+	int offset, limit, skipped, n;
+	abs_item_t *out;
+	bool *more;
+} search_take_t;
+
+static bool search_take(search_take_t *t, const abs_item_t *m) {
+	if (t->skipped < t->offset) {
+		t->skipped++;
+		return true;
+	}
+	if (t->n < t->limit) {
+		t->out[t->n++] = *m;
+		return true;
+	}
+	*t->more = true;
+	return false;
+}
+
+#define SEARCH_PAGE 100
+#define SEARCH_PAGES_MAX 100 // 10,000 books or series
+
+static bool abs_search(abs_list_t list, const char *lib, const char *q, int offset, int limit, abs_item_t *out,
+					   int *count, bool *more) {
+	search_take_t t = {offset, limit, 0, 0, out, more};
+	char path[400];
+	char *body;
+	json_doc_t doc;
+	if (list == ABS_L_SEARCH_AUTHORS) {
+		snprintf(path, sizeof(path), "/api/libraries/%s/authors", lib);
+		if (!get_json(path, &body, &doc)) {
+			return false;
+		}
+		int arr = json_get(&doc, json_root(&doc), "authors");
+		int all = json_len(&doc, arr);
+		abs_item_t *hits = all > 0 ? calloc((size_t)all, sizeof(*hits)) : NULL;
+		int found = 0;
+		for (int i = 0; hits && i < all; i++) {
+			int it = json_at(&doc, arr, i);
+			abs_item_t *m = &hits[found];
+			m->kind = ABS_ITEM_AUTHOR;
+			json_obj_str(&doc, it, "id", m->id, sizeof(m->id));
+			json_obj_str(&doc, it, "name", m->title, sizeof(m->title));
+			m->count = (int)json_obj_long(&doc, it, "numBooks", 0);
+			if (contains_nocase(m->title, q)) {
+				found++;
+			}
+		}
+		json_free(&doc);
+		free(body);
+		if (hits) {
+			qsort(hits, (size_t)found, sizeof(*hits), by_title);
+		}
+		for (int i = 0; i < found && search_take(&t, &hits[i]); i++) {
+		}
+		free(hits);
+		*count = t.n;
+		return true;
+	}
+	bool books = list == ABS_L_SEARCH_BOOKS;
+	for (int page = 0; page < SEARCH_PAGES_MAX && !*more; page++) {
+		if (books) {
+			snprintf(path, sizeof(path), "/api/libraries/%s/items?limit=%d&page=%d&minified=1&sort=media.metadata.title",
+					 lib, SEARCH_PAGE, page);
+		} else {
+			snprintf(path, sizeof(path), "/api/libraries/%s/series?limit=%d&page=%d&minified=1&sort=name", lib,
+					 SEARCH_PAGE, page);
+		}
+		if (!get_json(path, &body, &doc)) {
+			return false;
+		}
+		int root = json_root(&doc);
+		int arr = json_get(&doc, root, "results");
+		int got = json_len(&doc, arr);
+		for (int i = 0; i < got && !*more; i++) {
+			int it = json_at(&doc, arr, i);
+			abs_item_t m;
+			if (books) {
+				read_book(&doc, it, &m);
+			} else {
+				memset(&m, 0, sizeof(m));
+				m.kind = ABS_ITEM_SERIES;
+				json_obj_str(&doc, it, "id", m.id, sizeof(m.id));
+				json_obj_str(&doc, it, "name", m.title, sizeof(m.title));
+				m.count = json_len(&doc, json_get(&doc, it, "books"));
+			}
+			if (contains_nocase(m.title, q) || (books && contains_nocase(m.author, q))) {
+				search_take(&t, &m);
+			}
+		}
+		long total = json_obj_long(&doc, root, "total", -1);
+		json_free(&doc);
+		free(body);
+		if (got < SEARCH_PAGE || (total >= 0 && (long)(page + 1) * SEARCH_PAGE >= total)) {
+			break;
+		}
+	}
+	*count = t.n;
+	return true;
+}
+
 bool abs_list(abs_list_t list, const char *arg, int offset, int limit, abs_item_t *out, int *count, bool *more) {
 	char lib[ABS_ID_MAX], path[600], filter[200] = "";
 	*count = 0;
@@ -833,6 +951,9 @@ bool abs_list(abs_list_t list, const char *arg, int offset, int limit, abs_item_
 	if (!lib[0]) {
 		last_err = "msrv_signed_out";
 		return false;
+	}
+	if (list == ABS_L_SEARCH_BOOKS || list == ABS_L_SEARCH_SERIES || list == ABS_L_SEARCH_AUTHORS) {
+		return abs_search(list, lib, arg ? arg : "", offset, limit, out, count, more);
 	}
 	if (arg && arg[0]) {
 		filter_value(arg, filter, sizeof(filter));
@@ -863,6 +984,10 @@ bool abs_list(abs_list_t list, const char *arg, int offset, int limit, abs_item_
 		snprintf(path, sizeof(path), "/api/libraries/%s/items?limit=%d&page=%d&minified=1&filter=series.%s", lib,
 				 limit, page, filter);
 		break;
+	case ABS_L_SEARCH_BOOKS:
+	case ABS_L_SEARCH_SERIES:
+	case ABS_L_SEARCH_AUTHORS:
+		return false; // answered above
 	case ABS_L_AUTHOR_BOOKS:
 		snprintf(path, sizeof(path),
 				 "/api/libraries/%s/items?limit=%d&page=%d&minified=1&sort=media.metadata.title&filter=authors.%s", lib,

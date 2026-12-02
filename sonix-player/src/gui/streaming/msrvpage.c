@@ -73,7 +73,6 @@ static long expected_bytes(const msrv_ops_t *ops, const msrv_item_t *track, cons
 lv_obj_t *msrv_home_screen;
 lv_obj_t *msrv_list_screen;
 #define list_screen msrv_list_screen
-static lv_obj_t *search_screen;
 
 static const msrv_ops_t *current;
 static void (*open_settings_fn)(void);
@@ -1770,130 +1769,24 @@ static void build_downloads_page(gui_config_t *cfg) {
 // search
 // ---------------------------------------------------------------------------
 
-static lv_obj_t *search_field;
-static lv_obj_t *search_clear_btn;
-static keyboard_t *search_keyboard;
-static int search_kind_index; // 0 tracks, 1 albums, 2 artists
-static lv_obj_t *search_pills[3];
+static msrvui_search_t *search_page;
 
-static void paint_search_pills(void) {
-	for (int i = 0; i < 3; i++) {
-		bool on = i == search_kind_index;
-		lv_obj_set_style_bg_color(search_pills[i], on ? theme()->accent : theme()->surface_pressed, 0);
-		lv_obj_set_style_text_color(lv_obj_get_child(search_pills[i], 0), on ? lv_color_white() : theme()->text_primary,
-									0);
-	}
-}
-
-static void search_pill_cb(lv_event_t *e) {
-	search_kind_index = (int)(intptr_t)lv_event_get_user_data(e);
-	paint_search_pills();
-}
-
-static void refresh_search_clear(void) {
-	if (!search_clear_btn) {
-		return;
-	}
-	const char *text = lv_textarea_get_text(search_field);
-	lv_obj_set_hidden(search_clear_btn, !(text && text[0]));
-}
-
-static void search_field_changed_cb(lv_event_t *e) {
-	(void)e;
-	refresh_search_clear();
-}
-
-static void search_clear_cb(lv_event_t *e) {
-	(void)e;
-	lv_textarea_set_text(search_field, "");
-	keyboard_reset(search_keyboard);
-	lv_obj_add_state(search_field, LV_STATE_FOCUSED);
-	lv_obj_send_event(search_field, LV_EVENT_FOCUSED, NULL);
-	refresh_search_clear();
-}
-
-static void search_accept_cb(lv_event_t *e) {
-	(void)e;
-	const char *text = lv_textarea_get_text(search_field);
-	if (!text || !*text || !current) {
+static void search_accept(int kind, const char *text) {
+	if (!current) {
 		return;
 	}
 	static const msrv_list_t KINDS[] = {MSRV_L_SEARCH_TRACKS, MSRV_L_SEARCH_ALBUMS, MSRV_L_SEARCH_ARTISTS};
-	run_list(current, KINDS[search_kind_index], text, text);
+	run_list(current, KINDS[kind], text, text);
 }
 
 static void open_search_cb(lv_event_t *e) {
 	(void)e;
-	lv_textarea_set_text(search_field, "");
-	keyboard_reset(search_keyboard);
-	lv_obj_add_state(search_field, LV_STATE_FOCUSED);
-	lv_obj_send_event(search_field, LV_EVENT_FOCUSED, NULL);
-	refresh_search_clear();
-	switch_screen(search_screen);
+	msrvui_search_open(search_page);
 }
 
 static void build_search_page(gui_config_t *cfg) {
-	search_screen = lv_obj_create(NULL);
-	lv_obj_add_style(search_screen, &theme_style_screen, 0);
-
-	settingsrow_title(search_screen, cfg, "search_2");
-	int top = settingsrow_content_top(cfg);
-
-	search_field = lv_textarea_create(search_screen);
-	lv_textarea_set_one_line(search_field, true);
-	lv_textarea_set_placeholder_text(search_field, tr("artist_album_or_track"));
-	lv_obj_set_size(search_field, cfg->screen_width - 2 * cfg->padding, 62);
-	lv_obj_set_scrollbar_mode(search_field, LV_SCROLLBAR_MODE_OFF);
-	lv_obj_align(search_field, LV_ALIGN_TOP_LEFT, cfg->padding, top);
-	lv_obj_add_style(search_field, &theme_style_card, 0);
-	lv_obj_set_style_radius(search_field, 12, 0);
-	lv_obj_set_style_border_width(search_field, 0, 0);
-	lv_obj_set_style_shadow_width(search_field, 0, 0);
-	lv_obj_set_style_pad_all(search_field, 14, 0);
-	lv_obj_set_style_text_font(search_field, &font_ui_24, 0);
-	keyboard_style_caret(search_field);
-	lv_obj_add_event_cb(search_field, search_field_changed_cb, LV_EVENT_VALUE_CHANGED, NULL);
-
-	search_clear_btn = lv_btn_create(search_screen);
-	lv_obj_set_size(search_clear_btn, 56, 56);
-	lv_obj_align(search_clear_btn, LV_ALIGN_TOP_RIGHT, -cfg->padding - 4, top + (62 - 56) / 2);
-	lv_obj_set_style_bg_opa(search_clear_btn, LV_OPA_TRANSP, 0);
-	lv_obj_set_style_shadow_width(search_clear_btn, 0, 0);
-	lv_obj_set_style_border_width(search_clear_btn, 0, 0);
-	lv_obj_set_style_pad_all(search_clear_btn, 0, 0);
-	lv_obj_set_hidden(search_clear_btn, true);
-	lv_obj_add_event_cb(search_clear_btn, search_clear_cb, LV_EVENT_CLICKED, NULL);
-
-	lv_obj_t *search_clear_icon = lv_image_create(search_clear_btn);
-	lv_image_set_src(search_clear_icon, &icon_clear);
-	lv_obj_add_style(search_clear_icon, &theme_style_icon, 0);
-	lv_obj_set_style_image_opa(search_clear_icon, LV_OPA_70, 0);
-	lv_obj_center(search_clear_icon);
-
-	lv_obj_set_style_pad_right(search_field, 60, 0);
-
 	static const char *const KINDS[] = {"search_tracks_2", "albums", "artists"};
-	for (int i = 0; i < 3; i++) {
-		lv_obj_t *pill = lv_btn_create(search_screen);
-		lv_obj_set_size(pill, 140, 52);
-		lv_obj_set_style_radius(pill, LV_RADIUS_CIRCLE, 0);
-		lv_obj_set_style_shadow_width(pill, 0, 0);
-		lv_obj_set_style_border_width(pill, 0, 0);
-		lv_obj_align(pill, LV_ALIGN_TOP_LEFT, cfg->padding + i * 150, top + 78);
-		lv_obj_add_event_cb(pill, search_pill_cb, LV_EVENT_CLICKED, (void *)(intptr_t)i);
-
-		lv_obj_t *label = lv_label_create(pill);
-		lv_label_set_text(label, tr(KINDS[i]));
-		lv_obj_set_style_text_font(label, &font_ui_20, 0);
-		lv_obj_center(label);
-		search_pills[i] = pill;
-	}
-	paint_search_pills();
-
-	search_keyboard =
-		keyboard_create(search_screen, cfg->screen_width, 316, search_field, NULL, "ok", search_accept_cb, NULL);
-	switcher_attach_back_gesture(search_screen);
-	theme_register_refresh(paint_search_pills);
+	search_page = msrvui_search_create(cfg, "artist_album_or_track", KINDS, 3, search_accept);
 }
 
 // ---------------------------------------------------------------------------

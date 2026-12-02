@@ -979,6 +979,23 @@ static void open_settings_cb(lv_event_t *e) {
 	switch_screen(settings_screen);
 }
 
+// Search: the books, series or authors whose name holds the text.
+static msrvui_search_t *search_page;
+
+static void search_accept(int kind, const char *text) {
+	static const abs_list_t KINDS[] = {ABS_L_SEARCH_BOOKS, ABS_L_SEARCH_SERIES, ABS_L_SEARCH_AUTHORS};
+	list_ref_t ref = {0};
+	ref.list = KINDS[kind % 3];
+	snprintf(ref.arg, sizeof(ref.arg), "%s", text);
+	snprintf(ref.title, sizeof(ref.title), "%s", text);
+	run_list(&ref, false);
+}
+
+static void open_search_cb(lv_event_t *e) {
+	(void)e;
+	msrvui_search_open(search_page);
+}
+
 static void open_wifi_cb(lv_event_t *e) {
 	(void)e;
 	switch_screen(wifisettings_screen);
@@ -1027,14 +1044,15 @@ void abspage_open(void) {
 	switch_screen(abs_home_screen);
 }
 
-static lv_obj_t *corner_button(lv_obj_t *screen, gui_config_t *cfg, const lv_image_dsc_t *glyph, lv_event_cb_t cb) {
+static lv_obj_t *corner_button(lv_obj_t *screen, gui_config_t *cfg, int slot, const lv_image_dsc_t *glyph,
+							   lv_event_cb_t cb) {
 	lv_obj_t *button = lv_btn_create(screen);
 	lv_obj_set_size(button, 56, 56);
 	lv_obj_set_style_bg_opa(button, LV_OPA_TRANSP, 0);
 	lv_obj_set_style_border_width(button, 0, 0);
 	lv_obj_set_style_shadow_width(button, 0, 0);
 	lv_obj_set_style_pad_all(button, 0, 0);
-	lv_obj_align(button, LV_ALIGN_TOP_RIGHT, -cfg->padding, cfg->padding + cfg->top_bar_height);
+	lv_obj_align(button, LV_ALIGN_TOP_RIGHT, -cfg->padding - slot * (56 + 6), cfg->padding + cfg->top_bar_height);
 	lv_obj_t *icon = lv_image_create(button);
 	lv_image_set_src(icon, glyph);
 	lv_obj_add_style(icon, &theme_style_icon, 0);
@@ -1051,8 +1069,11 @@ void abspage_init(gui_config_t *cfg) {
 
 	abs_home_screen = lv_obj_create(NULL);
 	home_container = settingsrow_page(abs_home_screen, cfg, "abs_audiobookshelf");
-	settingsrow_title_corner_slots(settingsrow_page_title(abs_home_screen), cfg, 1);
-	corner_button(abs_home_screen, cfg, &icon_music_settings, open_settings_cb);
+	settingsrow_title_corner_slots(settingsrow_page_title(abs_home_screen), cfg, 2);
+	corner_button(abs_home_screen, cfg, 0, &icon_music_settings, open_settings_cb);
+	corner_button(abs_home_screen, cfg, 1, &icon_search, open_search_cb);
+	static const char *const SEARCH_KINDS[] = {"books", "audiobook_series", "audiobook_authors"};
+	search_page = msrvui_search_create(cfg, "abs_search_hint", SEARCH_KINDS, 3, search_accept);
 	lv_obj_add_event_cb(abs_home_screen, home_loaded_cb, LV_EVENT_SCREEN_LOADED, NULL);
 	switcher_attach_back_gesture(abs_home_screen);
 	player_sheet_attach_drag(abs_home_screen, true);

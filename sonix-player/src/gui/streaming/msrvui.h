@@ -42,4 +42,13 @@ void msrvui_quality_refresh(msrvui_quality_t *q);
 void msrvui_code_open(const char *title_key, const char *note_key, const char *code, lv_obj_t *back,
 					  bool (*poll)(bool *failed), void (*finished)(bool ok));
 
+// A search page: the field, a pill for each of `kind_count` (at most 3) kinds
+// of result, the keyboard. OK calls `accept` with the kind picked (0 first)
+// and the text, when there is text. Jellyfin/Plex and Audiobookshelf.
+typedef struct msrvui_search msrvui_search_t;
+msrvui_search_t *msrvui_search_create(gui_config_t *cfg, const char *placeholder_key, const char *const *kind_keys,
+									  int kind_count, void (*accept)(int kind, const char *text));
+// Shows it, emptied, with the keyboard up.
+void msrvui_search_open(msrvui_search_t *s);
+
 #endif

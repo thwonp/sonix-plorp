@@ -7,6 +7,7 @@
 #include <string.h>
 
 #include "src/gui/fonts/fonts.h"
+#include "src/gui/shell/icons.h"
 #include "src/gui/shell/keyboard.h"
 #include "src/gui/shell/settingsrow.h"
 #include "src/gui/shell/switcher.h"
@@ -426,4 +427,157 @@ void msrvui_init(gui_config_t *cfg) {
 	build_entry_screen(cfg);
 	build_login_screen(cfg);
 	build_code_screen(cfg);
+}
+
+// ---------------------------------------------------------------------------
+// search
+// ---------------------------------------------------------------------------
+
+#define SEARCH_KINDS_MAX 3
+#define SEARCH_PAGES_MAX 2
+
+struct msrvui_search {
+	lv_obj_t *screen;
+	lv_obj_t *field;
+	lv_obj_t *clear_btn;
+	keyboard_t *keyboard;
+	lv_obj_t *pills[SEARCH_KINDS_MAX];
+	int kind_count;
+	int kind;
+	void (*accept)(int kind, const char *text);
+};
+
+static msrvui_search_t search_pages[SEARCH_PAGES_MAX];
+static int search_page_count;
+
+static void search_paint(msrvui_search_t *s) {
+	for (int i = 0; i < s->kind_count; i++) {
+		bool on = i == s->kind;
+		lv_obj_set_style_bg_color(s->pills[i], on ? theme()->accent : theme()->surface_pressed, 0);
+		lv_obj_set_style_text_color(lv_obj_get_child(s->pills[i], 0), on ? lv_color_white() : theme()->text_primary, 0);
+	}
+}
+
+static void search_paint_all(void) {
+	for (int i = 0; i < search_page_count; i++) {
+		search_paint(&search_pages[i]);
+	}
+}
+
+static void search_pill_cb(lv_event_t *e) {
+	lv_obj_t *pill = lv_event_get_current_target(e);
+	msrvui_search_t *s = lv_event_get_user_data(e);
+	for (int i = 0; i < s->kind_count; i++) {
+		if (s->pills[i] == pill) {
+			s->kind = i;
+		}
+	}
+	search_paint(s);
+}
+
+static void search_refresh_clear(msrvui_search_t *s) {
+	const char *text = lv_textarea_get_text(s->field);
+	lv_obj_set_hidden(s->clear_btn, !(text && text[0]));
+}
+
+static void search_changed_cb(lv_event_t *e) { search_refresh_clear(lv_event_get_user_data(e)); }
+
+static void search_focus(msrvui_search_t *s) {
+	keyboard_reset(s->keyboard);
+	lv_obj_add_state(s->field, LV_STATE_FOCUSED);
+	lv_obj_send_event(s->field, LV_EVENT_FOCUSED, NULL);
+	search_refresh_clear(s);
+}
+
+static void search_clear_cb(lv_event_t *e) {
+	msrvui_search_t *s = lv_event_get_user_data(e);
+	lv_textarea_set_text(s->field, "");
+	search_focus(s);
+}
+
+static void search_accept_cb(lv_event_t *e) {
+	msrvui_search_t *s = lv_event_get_user_data(e);
+	const char *text = lv_textarea_get_text(s->field);
+	if (text && *text && s->accept) {
+		s->accept(s->kind, text);
+	}
+}
+
+void msrvui_search_open(msrvui_search_t *s) {
+	if (!s) {
+		return;
+	}
+	lv_textarea_set_text(s->field, "");
+	search_focus(s);
+	switch_screen(s->screen);
+}
+
+msrvui_search_t *msrvui_search_create(gui_config_t *cfg, const char *placeholder_key, const char *const *kind_keys,
+									  int kind_count, void (*accept)(int kind, const char *text)) {
+	if (search_page_count >= SEARCH_PAGES_MAX) {
+		return NULL;
+	}
+	msrvui_search_t *s = &search_pages[search_page_count++];
+	memset(s, 0, sizeof(*s));
+	s->kind_count = kind_count < SEARCH_KINDS_MAX ? kind_count : SEARCH_KINDS_MAX;
+	s->accept = accept;
+
+	s->screen = lv_obj_create(NULL);
+	lv_obj_add_style(s->screen, &theme_style_screen, 0);
+	settingsrow_title(s->screen, cfg, "search_2");
+	int top = settingsrow_content_top(cfg);
+
+	s->field = lv_textarea_create(s->screen);
+	lv_textarea_set_one_line(s->field, true);
+	lv_textarea_set_placeholder_text(s->field, tr(placeholder_key));
+	lv_obj_set_size(s->field, cfg->screen_width - 2 * cfg->padding, 62);
+	lv_obj_set_scrollbar_mode(s->field, LV_SCROLLBAR_MODE_OFF);
+	lv_obj_align(s->field, LV_ALIGN_TOP_LEFT, cfg->padding, top);
+	lv_obj_add_style(s->field, &theme_style_card, 0);
+	lv_obj_set_style_radius(s->field, 12, 0);
+	lv_obj_set_style_border_width(s->field, 0, 0);
+	lv_obj_set_style_shadow_width(s->field, 0, 0);
+	lv_obj_set_style_pad_all(s->field, 14, 0);
+	lv_obj_set_style_pad_right(s->field, 60, 0);
+	lv_obj_set_style_text_font(s->field, &font_ui_24, 0);
+	keyboard_style_caret(s->field);
+	lv_obj_add_event_cb(s->field, search_changed_cb, LV_EVENT_VALUE_CHANGED, s);
+
+	s->clear_btn = lv_btn_create(s->screen);
+	lv_obj_set_size(s->clear_btn, 56, 56);
+	lv_obj_align(s->clear_btn, LV_ALIGN_TOP_RIGHT, -cfg->padding - 4, top + (62 - 56) / 2);
+	lv_obj_set_style_bg_opa(s->clear_btn, LV_OPA_TRANSP, 0);
+	lv_obj_set_style_shadow_width(s->clear_btn, 0, 0);
+	lv_obj_set_style_border_width(s->clear_btn, 0, 0);
+	lv_obj_set_style_pad_all(s->clear_btn, 0, 0);
+	lv_obj_set_hidden(s->clear_btn, true);
+	lv_obj_add_event_cb(s->clear_btn, search_clear_cb, LV_EVENT_CLICKED, s);
+	lv_obj_t *clear_icon = lv_image_create(s->clear_btn);
+	lv_image_set_src(clear_icon, &icon_clear);
+	lv_obj_add_style(clear_icon, &theme_style_icon, 0);
+	lv_obj_set_style_image_opa(clear_icon, LV_OPA_70, 0);
+	lv_obj_center(clear_icon);
+
+	for (int i = 0; i < s->kind_count; i++) {
+		lv_obj_t *pill = lv_btn_create(s->screen);
+		lv_obj_set_size(pill, 140, 52);
+		lv_obj_set_style_radius(pill, LV_RADIUS_CIRCLE, 0);
+		lv_obj_set_style_shadow_width(pill, 0, 0);
+		lv_obj_set_style_border_width(pill, 0, 0);
+		lv_obj_align(pill, LV_ALIGN_TOP_LEFT, cfg->padding + i * 150, top + 78);
+		lv_obj_add_event_cb(pill, search_pill_cb, LV_EVENT_CLICKED, s);
+		lv_obj_t *label = lv_label_create(pill);
+		lv_label_set_text(label, tr(kind_keys[i]));
+		lv_obj_set_style_text_font(label, &font_ui_20, 0);
+		lv_obj_center(label);
+		s->pills[i] = pill;
+	}
+	search_paint(s);
+	if (search_page_count == 1) {
+		theme_register_refresh(search_paint_all);
+	}
+
+	s->keyboard = keyboard_create(s->screen, cfg->screen_width, 316, s->field, NULL, "ok", search_accept_cb, s);
+	switcher_attach_back_gesture(s->screen);
+	return s;
 }

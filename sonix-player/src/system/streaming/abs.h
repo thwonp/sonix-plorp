@@ -78,6 +78,11 @@ typedef enum {
 	ABS_L_AUTHORS,		// the authors, by name (one page)
 	ABS_L_SERIES_BOOKS, // arg: the series id
 	ABS_L_AUTHOR_BOOKS, // arg: the author id
+	// Searches, arg: the text. Matched here, ignoring case, a listing page at a
+	// time: the server's own search sends every book whole (megabytes).
+	ABS_L_SEARCH_BOOKS,	  // title or author
+	ABS_L_SEARCH_SERIES,  // name
+	ABS_L_SEARCH_AUTHORS, // name
 } abs_list_t;
 
 typedef enum {
