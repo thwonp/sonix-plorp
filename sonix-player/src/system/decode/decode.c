@@ -1858,8 +1858,18 @@ static int mp3_head_average_kbps(decoder_t *dec, bool *uniform) {
 // bitrate, and does not change from one end of the track to the other. On a VBR
 // it is not, so this returns 0: whoever shows the number falls back on the real
 // average (bytes over seconds), the only honest thing to say about a VBR.
+//
+// A VBR is not always marked as one: the Jellyfin and Plex transcodes carry no
+// Xing header, and their first frame (a quiet intro) read 48 kbps on a ~200 kbps
+// track. So the head of the stream decides too: frames of differing bitrates
+// mean VBR, whatever the header says.
 static int mp3_probe_bitrate(decoder_t *dec) {
 	if (dec->impl.mp3->isVBR) {
+		return 0;
+	}
+	bool uniform = false;
+	int head = mp3_head_average_kbps(dec, &uniform);
+	if (head > 0 && !uniform) {
 		return 0;
 	}
 	return mp3_first_frame_kbps(dec);
@@ -1879,6 +1889,12 @@ static int mp3_probe_bitrate(decoder_t *dec) {
 // estimated: total bytes (the server's Content-Length) divided by the bitrate
 // of the first header. Exact on a CBR, an approximation on a VBR without Xing.
 static uint64_t mp3_growing_estimate(decoder_t *dec) {
+	// The server's own length beats any estimate: a transcode is VBR with no
+	// Xing header, and its head average put a 6:22 track at 7:41.
+	double secs = growfile_duration(dec->growing);
+	if (secs > 0 && dec->sample_rate > 0) {
+		return (uint64_t)(secs * dec->sample_rate + 0.5);
+	}
 	long done = 0;
 	long total = 0;
 	long bytes = 0;

@@ -38,6 +38,11 @@
 
 // `total` is the final size when the server stated it, 0 when it did not.
 void growfile_announce(const char *path, long total);
+
+// The track's length in seconds, when whoever downloads it knows it (a media
+// server says so in its listing). Call after growfile_announce(). A VBR MP3
+// with no Xing header has no other way to know its length while it grows.
+void growfile_announce_duration(const char *path, double secs);
 void growfile_progress(const char *path, long done);
 
 // End of the download: `ok` false means it died halfway, and waiting readers
@@ -97,5 +102,9 @@ bool growfile_take_starved(growfile_t *g);
 // waits for bytes that arrive minutes later -- and the waiter is the audio
 // thread.
 bool growfile_span(growfile_t *g, long *done, long *total);
+
+// The length announced with growfile_announce_duration(), in seconds; 0 when
+// none was, or once the download is over.
+double growfile_duration(growfile_t *g);
 
 #endif /* GROWFILE_H */

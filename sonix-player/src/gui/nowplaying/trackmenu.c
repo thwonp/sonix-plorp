@@ -30,6 +30,7 @@
 #include "src/system/streaming/podcastcache.h"
 #include "src/gui/streaming/msrvpage.h"
 #include "src/system/streaming/msrv.h"
+#include "src/system/decode/growfile.h"
 #include "src/system/streaming/msrvcache.h"
 #include "src/system/library/library.h"
 #include "src/system/playback/playlist.h"
@@ -1614,9 +1615,9 @@ static void details_rebuild(void) {
 	int kbps = audio_get_stream_bitrate_kbps();
 
 	// As in the player: when the file declares no bitrate, fall back to the real
-	// average, but only for a local file -- a streamed one may still be half
-	// downloaded and the number would climb by itself.
-	if (lossy && kbps <= 0 && !msrvcache_owns(state.current_file) &&
+	// average, but only once the file is complete -- a streamed one still
+	// downloading would give a number that climbs by itself.
+	if (lossy && kbps <= 0 && !growfile_is_growing(state.current_file) &&
 		state.progress_total_secs > 0.5) {
 		struct stat st_lossy;
 		if (stat(state.current_file, &st_lossy) == 0 && st_lossy.st_size > 0) {

@@ -1060,6 +1060,9 @@ bool msrvcache_start(const char *tag, const char *id, const char *url, const cha
 	// The server's length when it gave one; else the caller's estimate, for the
 	// decoder's sake only (d->total stays what the server promised).
 	growfile_announce(d->path, d->total > 0 ? d->total : expected_bytes);
+	if (duration_secs > 0) {
+		growfile_announce_duration(d->path, duration_secs);
+	}
 
 	if (!grows) {
 		return download_whole(d, out, size);

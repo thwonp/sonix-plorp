@@ -47,6 +47,7 @@
 #include "src/system/streaming/podcastcache.h"
 #include "src/system/streaming/podcastsubs.h"
 #include "src/system/streaming/podcaststate.h"
+#include "src/system/decode/growfile.h"
 #include "src/system/streaming/msrvcache.h"
 #include "src/system/streaming/msrvsync.h"
 #include "src/system/core/utils.h"
@@ -3642,9 +3643,10 @@ static void update_format_label(const device_state_t *state) {
 
 		// When the file does not declare one (a variable-bitrate MP3, a silent
 		// AAC) the real average stands in -- but only once the download has
-		// finished, for the reason just given.
+		// finished, for the reason just given. This runs every poll, so a
+		// streamed track gets its figure the moment its download completes.
 		struct stat st;
-		if (kbps <= 0 && !msrvcache_owns(state->current_file) &&
+		if (kbps <= 0 && !growfile_is_growing(state->current_file) &&
 			state->progress_total_secs > 0.5 && stat(state->current_file, &st) == 0 && st.st_size > 0) {
 			kbps = (int)((double)st.st_size * 8.0 / state->progress_total_secs / 1000.0 + 0.5);
 		}

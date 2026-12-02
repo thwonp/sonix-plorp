@@ -15,6 +15,7 @@ typedef struct {
 	char path[512];
 	long done;	// bytes written so far
 	long total; // final size, 0 when the server did not say
+	double duration; // seconds, 0 when nobody said
 	bool active;
 	bool failed;
 } slot_t;
@@ -67,6 +68,7 @@ void growfile_announce(const char *path, long total) {
 		snprintf(slot->path, sizeof(slot->path), "%s", path);
 		slot->done = 0;
 		slot->total = total;
+		slot->duration = 0;
 		slot->active = true;
 		slot->failed = false;
 		// Log the exact path being tracked: it is the reference when a caller
@@ -80,6 +82,15 @@ void growfile_announce(const char *path, long total) {
 		fprintf(stderr, "growfile: no slot for %s; its reader will not wait\n", path);
 	}
 
+	pthread_mutex_unlock(&lock);
+}
+
+void growfile_announce_duration(const char *path, double secs) {
+	pthread_mutex_lock(&lock);
+	slot_t *slot = find_locked(path);
+	if (slot) {
+		slot->duration = secs > 0 ? secs : 0;
+	}
 	pthread_mutex_unlock(&lock);
 }
 
@@ -326,6 +337,17 @@ bool growfile_take_starved(growfile_t *g) {
 	}
 	g->starved = false;
 	return true;
+}
+
+double growfile_duration(growfile_t *g) {
+	if (!g) {
+		return 0;
+	}
+	pthread_mutex_lock(&lock);
+	slot_t *slot = find_locked(g->path);
+	double secs = slot ? slot->duration : 0;
+	pthread_mutex_unlock(&lock);
+	return secs;
 }
 
 bool growfile_span(growfile_t *g, long *done, long *total) {
