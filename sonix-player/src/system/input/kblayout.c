@@ -152,19 +152,6 @@ static const layout_info_t layouts[KB_LAYOUT_COUNT] = {
 						 {".,?!\'", "ABC\xc3\x81\xc4\x8c", "DEF\xc4\x8e\xc3\x89\xc4\x9a", "GHI\xc3\x8d", "JKL",
 						  "MNO\xc5\x87\xc3\x93", "PQRS\xc5\x98\xc5\xa0", "TUV\xc5\xa4\xc3\x9a\xc5\xae",
 						  "WXYZ\xc3\x9d\xc5\xbd"}},
-	// Japanese has no letters of its own here: the kana are typed through the
-	// Latin rows as romaji, and through the ten-key keypad of kana.c. Both are
-	// switched on by the layout in keyboard.c, and what is below is what they
-	// fall back to: the Latin letters, for the mode that types them as they are
-	// (the "A" of the key beside "123"). The "-" at the end of the third row is
-	// the long-vowel mark while romaji is being turned into kana ("ra-men" is the
-	// word for ramen), a hyphen in Latin mode; with shift it is "_". The name is the
-	// layout's name in its own language.
-	[KB_LAYOUT_JAPANESE] = {"\xe6\x97\xa5\xe6\x9c\xac\xe8\xaa\x9e",
-						   {"qwertyuiop", "asdfghjkl", "zxcvbnm-"},
-						   {"QWERTYUIOP", "ASDFGHJKL", "ZXCVBNM_"},
-						   {T9_LATIN_LOWER},
-						   {T9_LATIN_UPPER}},
 };
 
 // The letters a held key offers, the way a phone keyboard does: one entry per
@@ -211,7 +198,7 @@ static const struct {
 
 // The config file keeps names, not indices.
 static const char *const layout_keys[KB_LAYOUT_COUNT] = {"english", "italian", "german", "spanish",	 "french", "russian",
-														 "ukrainian", "dutch",   "polish",  "portuguese", "czech", "japanese"};
+														 "ukrainian", "dutch",   "polish",  "portuguese", "czech"};
 
 static uint8_t in_use[KB_LAYOUT_COUNT];
 static uint8_t in_use_n;
