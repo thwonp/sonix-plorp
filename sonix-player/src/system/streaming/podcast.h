@@ -4,27 +4,9 @@
 #include <stdbool.h>
 #include <stddef.h>
 
-// Podcast Index, the catalogue behind the Podcasts section.
-//
-// A podcast is an RSS feed, yet the catalogue comes first, for two reasons:
-//
-//   * search. Without a catalogue, the only way to find a podcast is to know
-//     its URL by heart and type it on an on-screen keyboard;
-//   * the format. Podcast RSS is XML with four namespaces on it (itunes:,
-//     podcast:, media:, content:), and the wild contains everything -- broken
-//     XML, dates in five formats, duplicated tags.
-//
-// Podcast Index does both jobs: it searches, and it returns already normalized
-// JSON. It is also an open catalogue with no advertising. The feeds it does not
-// have are read directly (podcastrss.h), with ids of their own that the calls
-// below send there.
-//
-// The signature: every request carries three headers -- the key, the time, and
-// the SHA-1 of key+secret+time in hex. The time must be the real one to within
-// a few minutes, and this device loses the clock at every power-off and gets it
-// back from NTP at boot, so without network the time is wrong and the catalogue
-// answers 401. See podcast_last_error(), which recognizes that case and says so
-// plainly instead of leaving "401".
+// The catalogue behind the Podcasts section: Apple's directory for search and
+// the chart, each podcast's own RSS feed for its episodes (podcast.c,
+// podcastrss.c). No keys and no sign-in.
 //
 // Everything in here blocks. Call only from the page's worker thread, never
 // from the UI thread.
@@ -39,15 +21,14 @@
 #define PODCAST_FEED_URL_MAX 384
 
 // The ids are 64-bit, and not out of generosity: on this device `long` is
-// 32-bit, and Podcast Index numbers episodes with eleven digits (16795090626
-// and the like). With a 32-bit `long` strtol does not get such a number wrong,
+// 32-bit, and episode ids run to eleven digits (16795090626 and the like). With a 32-bit `long` strtol does not get such a number wrong,
 // it saturates -- every episode collapses onto 2147483647, sharing one cache
 // file and one sidecar row. Feed ids are small and would fit, but they travel
 // with episode ids in too many places to be worth distinguishing.
 
 // A podcast: the feed, not an episode.
 typedef struct {
-	long long id; // the Podcast Index id, which is how it is found again
+	long long id; // the catalogue's id, which is how it is found again
 	char title[PODCAST_TITLE_MAX];
 	char author[PODCAST_AUTHOR_MAX];
 	char image[PODCAST_URL_MAX];
@@ -66,10 +47,6 @@ typedef struct {
 	long published;					 // unix time, 0 when unknown
 	int duration_secs;				 // 0 when unknown
 } podcast_episode_t;
-
-// Whether a key pair is present. Without one the section disables itself and
-// says so.
-bool podcast_configured(void);
 
 // Why the last call failed, already translated for display.
 const char *podcast_last_error(void);

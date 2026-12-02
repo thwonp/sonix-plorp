@@ -96,7 +96,7 @@ long json_long(const json_doc_t *doc, int tok, long fallback);
 
 // The same at 64 bits. `long` is 32 bits here, so an id above 2147483647 does
 // not fit, and strtol saturates rather than returning garbage: every such id
-// comes back as exactly 2147483647. Podcast Index episode ids are eleven
+// comes back as exactly 2147483647. Podcast episode ids are eleven
 // digits, so json_long collapsed them all onto one number, hence one cache
 // file, and the player kept playing the same episode under another episode's
 // title and duration. Use this for any id the service does not promise to keep

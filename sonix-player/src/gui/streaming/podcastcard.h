@@ -14,7 +14,7 @@
 //     downloads and where anybody can copy their own. One podcast per folder;
 //     files straight in the Podcast folder are one more podcast of their own.
 //     Works with no network at all;
-//   * the catalogue -- the episodes come from Podcast Index through the podcast
+//   * the catalogue -- the episodes come from each feed through the podcast
 //     page's worker (podcastpage.c), a step at a time as the list is scrolled.
 //
 // Two screens, one per source, so a podcast on the card can open the same

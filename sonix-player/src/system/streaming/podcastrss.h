@@ -8,7 +8,7 @@
 
 // Podcasts read straight from their RSS feed, for the ones the catalogue does
 // not have: an address typed into the search, or a feed of an OPML file that
-// Podcast Index does not know.
+// Apple's directory does not know.
 //
 // Such a podcast and its episodes get ids of their own, made from the feed's
 // address and the episode's guid, in a range far above any the catalogue hands

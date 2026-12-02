@@ -55,7 +55,7 @@
 //
 // Three things differ here, and every odd choice follows from them:
 //
-//   * there is no sign-in. Podcast Index is an open catalogue: search and read,
+//   * there is no sign-in. The catalogue is open: search and read,
 //     that is all. No login page, no token to renew, and "my podcasts" is a
 //     list kept on the card (podcastsubs.h) rather than something living on the
 //     service;
@@ -2738,7 +2738,7 @@ void podcastpage_entry_from_state(const podcaststate_t *state, podcastlist_entry
 
 // The catalogue and the feeds can be asked: keys, a network, and not Offline
 // Mode.
-static bool catalogue_reachable(void) { return podcast_configured() && network_up() && !podcast_offline_mode(); }
+static bool catalogue_reachable(void) { return network_up() && !podcast_offline_mode(); }
 
 bool podcastpage_is_offline(void) { return !catalogue_reachable(); }
 
@@ -2918,7 +2918,7 @@ static void paint_pill(lv_obj_t *btn, bool on) {
 static void refresh_corner_buttons(void) {
 	bool home_view = list_kind == JOB_FOLLOWED || list_kind == JOB_TRENDING || list_kind == JOB_CARD ||
 					 list_kind == JOB_NONE;
-	bool online = podcast_configured() && network_up();
+	bool online = network_up();
 	bool search = online && home_view;
 	bool local = home_view || !online;
 	if (list_title && g_cfg) {
@@ -2958,7 +2958,7 @@ static void offline_banner_cb(lv_event_t *e) {
 	(void)e;
 	if (podcast_offline_mode()) {
 		switch_screen(settings_screen); // where it is switched off
-	} else if (podcast_configured() && !network_up()) {
+	} else if (!network_up()) {
 		switch_screen(wifisettings_screen);
 	}
 }
@@ -3502,7 +3502,7 @@ static void refresh_offline(void) {
 	}
 	if (offline) {
 		lv_label_set_text(offline_label,
-						  tr(podcast_configured() ? "podcast_offline_no_wifi" : "podcast_offline_no_keys"));
+						  tr("podcast_offline_no_wifi"));
 		lv_obj_set_hidden(offline_banner, false);
 		tabbar_set_enabled(&section_tabs, TAB_FOLLOWED, false);
 		tabbar_set_enabled(&section_tabs, TAB_TRENDING, false);
@@ -3948,7 +3948,7 @@ static bool refresh_notes(void) {
 	// Without the keys or the network the catalogue is out of reach, but the
 	// podcasts on the card are not: the page stays, on those, with a line
 	// saying what is missing.
-	offline = !podcast_configured() || !note_network_up || podcast_offline_mode();
+	offline = !note_network_up || podcast_offline_mode();
 	refresh_corner_buttons();
 
 	// Without a card there is nothing at all: even an episode streamed from the
@@ -4933,7 +4933,7 @@ void podcastpage_check_for_updates(void) {
 }
 
 bool podcastpage_open_feed(long long feed_id, const char *title) {
-	if (feed_id <= 0 || !podcast_configured()) {
+	if (feed_id <= 0) {
 		return false;
 	}
 	// Arriving from the player's "Show podcast", only the id and the name are

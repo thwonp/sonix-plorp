@@ -390,11 +390,10 @@ static void feeds_fill(void) {
 	free(read);
 	lv_label_set_text_fmt(feeds_count_label, tr("podcast_opml_place_count"), place, feed_count);
 
-	bool online = podcast_configured() && network_up();
+	bool online = network_up();
 	if (n < 0 || feed_count == 0 || !online) {
 		const char *why = n < 0 ? "podcast_opml_unreadable"
 					   : feed_count == 0 ? "podcast_opml_no_feeds"
-					   : !podcast_configured() ? "api_keys_unavailable"
 											: "enable_wi_fi_first";
 		lv_label_set_text(feeds_note, tr(why));
 		lv_obj_set_hidden(feeds_note, false);
@@ -780,7 +779,7 @@ void podcastopml_export(void) {
 	if (export_busy) {
 		return;
 	}
-	if (podcastdl_root()[0] && podcastsubs_count() > 0 && podcast_configured() && network_up()) {
+	if (podcastdl_root()[0] && podcastsubs_count() > 0 && network_up()) {
 		long long *ids = calloc(PODCASTSUBS_MAX + 1, sizeof(*ids));
 		if (ids && podcastsubs_missing_urls(ids, PODCASTSUBS_MAX) > 0) {
 			pthread_t thread;

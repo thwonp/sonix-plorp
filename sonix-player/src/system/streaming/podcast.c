@@ -14,10 +14,8 @@
 
 // Finding podcasts: Apple's directory. Listening to them: their own feeds.
 //
-// Upstream Sonix asks Podcast Index for everything -- search, the chart, and
-// every podcast's episodes -- which needs an application key and secret built
-// into the firmware. Sonix Plorp has none, and needs none: Apple's search and
-// chart are open, and both give each podcast's feed address. From there
+// Apple's search and chart are open (no keys), and both give each podcast's
+// feed address. From there
 // podcastrss.c reads the feed itself, which is also what makes the episode
 // list as fresh as the publisher's.
 //
@@ -42,9 +40,6 @@ const char *podcast_last_error(void) { return last_error; }
 static void set_error(const char *what) { snprintf(last_error, sizeof(last_error), "%s", what ? what : ""); }
 
 void podcast_set_last_error(const char *what) { set_error(what); }
-
-// Nothing to configure any more: no keys.
-bool podcast_configured(void) { return true; }
 
 static __thread int last_raw_count;
 
