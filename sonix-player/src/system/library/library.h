@@ -115,11 +115,6 @@ void library_set_split_artists(bool on);
 unsigned library_artist_separators(void);
 void library_set_artist_separators(unsigned separators);
 
-// [library] split_album_artists (off): the album artist split as well, at the
-// artist separators and with the same exceptions, so a record by "A & B" is
-// listed under A and under B in Album artists. Only with split_artists on.
-bool library_split_album_artists(void);
-void library_set_split_album_artists(bool on);
 
 
 // The artists never split, wherever they appear in a tag ("AC/DC"), matched

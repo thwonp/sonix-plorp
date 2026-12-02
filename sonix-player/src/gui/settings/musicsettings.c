@@ -1138,7 +1138,6 @@ static void organize_touched(void) { organize_changed = true; }
 
 static lv_obj_t *split_artists_switch, *split_artists_pills;
 static lv_obj_t *unsplit_row;
-static lv_obj_t *split_album_artists_row, *split_album_artists_switch;
 static lv_obj_t *join_albums_switch;
 
 typedef struct {
@@ -1168,8 +1167,6 @@ static void organize_refresh(void) {
 	lv_obj_set_state(split_artists_switch, LV_STATE_CHECKED, artists);
 	lv_obj_set_hidden(split_artists_pills, !artists);
 	lv_obj_set_hidden(unsplit_row, !artists);
-	lv_obj_set_hidden(split_album_artists_row, !artists);
-	lv_obj_set_state(split_album_artists_switch, LV_STATE_CHECKED, library_split_album_artists());
 	for (int i = 0; i < SPLIT_ARTIST_COUNT; i++) {
 		settingsrow_pill_active(split_artist_pill[i], (a & SPLIT_ARTIST_PILLS[i].bit) != 0);
 	}
@@ -1180,11 +1177,6 @@ static void split_artists_cb(lv_event_t *e) {
 	library_set_split_artists(lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED));
 	organize_touched();
 	organize_refresh();
-}
-
-static void split_album_artists_cb(lv_event_t *e) {
-	library_set_split_album_artists(lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED));
-	organize_touched();
 }
 
 // The pills are switches of their own: any number of separators at once.
@@ -1246,8 +1238,6 @@ static void build_scan_page(gui_config_t *cfg) {
 		split_artist_pill[i] = settingsrow_pill_text(split_artists_pills, SPLIT_ARTIST_PILLS[i].text, (int)SPLIT_ARTIST_PILLS[i].bit,
 											   split_artist_pill_cb);
 	}
-	split_album_artists_row = settingsrow_toggle(container, "musicsettings_split_album_artists",
-												 &split_album_artists_switch, split_album_artists_cb);
 	unsplit_row = settingsrow_add(container, "musicsettings_unsplit_artists", NULL, switch_screen_cb,
 								  artistexceptions_screen);
 
@@ -1444,7 +1434,7 @@ static void build_library_page(gui_config_t *cfg) {
 
 	// Who a row is by, under its title, on the lists picked here.
 	settingsrow_toggle_pills(container, "musicsettings_show_artist", artist_toggle_cb, &artist_switch, &artist_pills);
-	artist_pill[0] = settingsrow_pill(artist_pills, "music_all_tracks", MEDIALIST_ARTIST_TRACKS, artist_pick_cb);
+	artist_pill[0] = settingsrow_pill(artist_pills, "music_most_played", MEDIALIST_ARTIST_TRACKS, artist_pick_cb);
 	artist_pill[1] = settingsrow_pill(artist_pills, "albums", MEDIALIST_ARTIST_ALBUMS, artist_pick_cb);
 	artist_pill[2] = settingsrow_pill(artist_pills, "favourites", MEDIALIST_ARTIST_FAVOURITES, artist_pick_cb);
 	artist_pill[3] = settingsrow_pill(artist_pills, "playlists", MEDIALIST_ARTIST_PLAYLISTS, artist_pick_cb);

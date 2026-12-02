@@ -22,7 +22,7 @@ This is everything Sonix Plorp can do today on the HiBy **R1**.
 
 > Scan the library from Settings > Music. You choose which folders of the card are scanned.
 
-- **Main page** - All tracks, Albums, Artists, Album artists, Favourites, Most played, Playlists and Browse. You can rearrange the tiles and hide the ones you don't use.
+- **Main page** - Artists, Albums, Favourites, Most played, Playlists and Browse. You can rearrange the tiles and hide the ones you don't use.
 - **Browse** - go through the folders of the card as they are.
 - **Search** across tracks, albums and artists.
 - **Sorting** - by name (A-Z or Z-A), by date added (newest or oldest first) or by year.

@@ -26,12 +26,8 @@ lv_obj_t *music_screen;
 
 // The index tiles load their list from the database and then switch screen,
 // so each gets a tiny opener instead of a target screen pointer.
-static void open_all_tracks(void) { medialist_open(tr("music_all_tracks"), LIBRARY_LIST_TRACKS, LIBRARY_FILTER_NONE, NULL); }
 static void open_albums(void) { medialist_open(tr("albums"), LIBRARY_LIST_ALBUMS, LIBRARY_FILTER_NONE, NULL); }
 static void open_artists(void) { medialist_open(tr("artists"), LIBRARY_LIST_ARTISTS, LIBRARY_FILTER_NONE, NULL); }
-static void open_album_artists(void) {
-	medialist_open(tr("music_album_artists"), LIBRARY_LIST_ALBUM_ARTISTS, LIBRARY_FILTER_NONE, NULL);
-}
 static void open_favourites(void) {
 	medialist_open(tr("favourites"), LIBRARY_LIST_FAVOURITES, LIBRARY_FILTER_NONE, NULL);
 }
@@ -59,11 +55,8 @@ static const struct {
 	const char *id; // its name in the config, never translated
 	grid_entry_t entry;
 } TILES[MUSIC_TILE_COUNT] = {
-	[MUSIC_TILE_ALL] = {"all", {"music_all_tracks", &icon_menu_all, NULL, open_all_tracks}},
-	[MUSIC_TILE_ALBUMS] = {"albums", {"albums", &icon_menu_album, NULL, open_albums}},
 	[MUSIC_TILE_ARTISTS] = {"artists", {"artists", &icon_menu_artist, NULL, open_artists}},
-	[MUSIC_TILE_ALBUM_ARTISTS] = {"album_artists",
-								  {"music_album_artists", &icon_menu_album_artist, NULL, open_album_artists}},
+	[MUSIC_TILE_ALBUMS] = {"albums", {"albums", &icon_menu_album, NULL, open_albums}},
 	[MUSIC_TILE_FAVOURITES] = {"favourites", {"favourites", &icon_menu_favourites, NULL, open_favourites}},
 	[MUSIC_TILE_MOST_PLAYED] = {"most_played",
 								{"music_most_played", &icon_menu_most_played, NULL, open_most_played}},
@@ -186,7 +179,7 @@ int music_tiles_in_use_count(void) {
 
 music_tile_t music_tiles_in_use_at(int position) {
 	order_load();
-	return position >= 0 && position < in_use_n ? in_use[position] : MUSIC_TILE_ALL;
+	return position >= 0 && position < in_use_n ? in_use[position] : MUSIC_TILE_ARTISTS;
 }
 
 int music_tiles_hidden_count(void) {
@@ -196,7 +189,7 @@ int music_tiles_hidden_count(void) {
 
 music_tile_t music_tiles_hidden_at(int position) {
 	order_load();
-	return position >= 0 && position < hidden_n ? hidden[position] : MUSIC_TILE_ALL;
+	return position >= 0 && position < hidden_n ? hidden[position] : MUSIC_TILE_ARTISTS;
 }
 
 void music_tiles_move_in_use(music_tile_t tile, int position) {

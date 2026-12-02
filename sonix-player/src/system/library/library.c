@@ -3745,13 +3745,6 @@ void library_set_artist_separators(unsigned separators) {
 	config_save();
 }
 
-bool library_split_album_artists(void) { return config_get_bool("library", "split_album_artists", false); }
-
-void library_set_split_album_artists(bool on) {
-	config_set_bool("library", "split_album_artists", on);
-	config_save();
-}
-
 char **library_artist_exceptions(int *count) {
 	char **names = NULL;
 	if (!lines_read(ARTIST_EXCEPTIONS_FILE, &names, count)) {
@@ -3783,7 +3776,6 @@ void library_set_detect_retagged(bool on) {
 
 typedef struct {
 	unsigned artist_separators;		  // 0: artists are not split
-	unsigned album_artist_separators; // 0: album artists are not split
 	char **exceptions;
 	int exception_count;
 	bool join_albums;
@@ -3802,7 +3794,6 @@ static void rules_load(scan_rules_t *r) {
 	r->exceptions = NULL;
 	r->exception_count = 0;
 	r->artist_separators = library_split_artists() ? library_artist_separators() : 0;
-	r->album_artist_separators = r->artist_separators && library_split_album_artists() ? r->artist_separators : 0;
 	if (r->artist_separators) {
 		r->exceptions = library_artist_exceptions(&r->exception_count);
 	}
@@ -3819,16 +3810,12 @@ static void rules_signature(const scan_rules_t *r, char *out, size_t size) {
 		}
 		hash = (hash ^ '\n') * 16777619u;
 	}
-	// The album artist part only when it is on, so an index filed before it
-	// existed still reads as filed under the same settings.
-	char album_artists[16] = "";
-	if (r->album_artist_separators) {
-		snprintf(album_artists, sizeof(album_artists), "/b%u", r->album_artist_separators);
-	}
 	// "g0": genres were once splittable too; kept so an index filed then, with
 	// genres whole, still reads as filed under the same settings.
-	snprintf(out, size, "a%u/g0/j%d/x%08x%s", r->artist_separators, r->join_albums ? 1 : 0,
-			 r->artist_separators ? (unsigned)hash : 0u, album_artists);
+	// Album artists were once splittable too, written as a "/b..." suffix only
+	// when on; with it gone the string is what an index filed with it off has.
+	snprintf(out, size, "a%u/g0/j%d/x%08x", r->artist_separators, r->join_albums ? 1 : 0,
+			 r->artist_separators ? (unsigned)hash : 0u);
 }
 
 // With db_lock held.
@@ -4285,8 +4272,7 @@ static void insert_track(const char *path, const char *filename, const song_meta
 	lookup_names(stmt_artist, stmt_artist_link, path, tags->artist, rules.artist_separators, rules.exceptions,
 				 rules.exception_count);
 	lookup_names(stmt_genre, stmt_genre_link, path, tags->genre, 0, NULL, 0);
-	lookup_names(stmt_album_artist, stmt_album_artist_link, path, album_artist, rules.album_artist_separators,
-				 rules.exceptions, rules.exception_count);
+	lookup_names(stmt_album_artist, stmt_album_artist_link, path, album_artist, 0, NULL, 0);
 
 	// And the album as this player lists it: its name and whose it is.
 	if (stmt_album_group && tags->album[0]) {
@@ -6530,8 +6516,7 @@ static bool reorganize_run(void) {
 
 	if (ready) {
 		relink("artist", "ARTIST_LINK", &stmt_artist, rules.artist_separators, rules.exceptions, rules.exception_count);
-		relink("album_artist", "ALBUM_ARTIST_LINK", &stmt_album_artist, rules.album_artist_separators, rules.exceptions,
-			   rules.exception_count);
+		relink("album_artist", "ALBUM_ARTIST_LINK", &stmt_album_artist, 0, NULL, 0);
 		relink("genre", "GENRE_LINK", &stmt_genre, 0, NULL, 0);
 
 		int count = 0;

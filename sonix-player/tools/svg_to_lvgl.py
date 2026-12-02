@@ -359,10 +359,8 @@ COLOR_ICONS = [
 
     ("music.png", "menu_music", MAIN_MENU_ICON_SIZE),
     # The Musica section's own grid.
-    ("all.png", "menu_all", SECTION_ICON_SIZE),
     ("album.png", "menu_album", SECTION_ICON_SIZE),
     ("artist.png", "menu_artist", SECTION_ICON_SIZE),
-    ("album_artist.png", "menu_album_artist", SECTION_ICON_SIZE),
     ("favourites.png", "menu_favourites", SECTION_ICON_SIZE),
     ("most-played.png", "menu_most_played", SECTION_ICON_SIZE),
     ("explorer.png", "menu_explorer", SECTION_ICON_SIZE),

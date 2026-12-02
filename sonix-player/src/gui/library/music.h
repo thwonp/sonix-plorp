@@ -14,10 +14,8 @@ void music_init(gui_config_t *cfg);
 
 // The tiles the page can show. The order here is the one they start in.
 typedef enum {
-	MUSIC_TILE_ALL,
-	MUSIC_TILE_ALBUMS,
 	MUSIC_TILE_ARTISTS,
-	MUSIC_TILE_ALBUM_ARTISTS,
+	MUSIC_TILE_ALBUMS,
 	MUSIC_TILE_FAVOURITES,
 	MUSIC_TILE_MOST_PLAYED,
 	MUSIC_TILE_PLAYLISTS,
