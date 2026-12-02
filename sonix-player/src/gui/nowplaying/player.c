@@ -12,6 +12,7 @@
 #include "src/gui/nowplaying/chapters.h"
 #include "src/gui/nowplaying/cover.h"
 #include "src/gui/nowplaying/coverloader.h"
+#include "src/gui/library/audiobooks.h"
 #include "src/gui/nowplaying/lyricsearch.h"
 #include "src/gui/nowplaying/timeline.h"
 #include "src/gui/library/medialist.h"
@@ -32,6 +33,7 @@
 #include "src/system/gearboy/gearboy.h"
 #include "src/system/audio/audio.h"
 #include "src/system/audio/readahead.h"
+#include "src/system/library/audiobookdb.h"
 #include "src/system/playback/audiobook.h"
 #include "src/system/playback/device_state.h"
 #include "src/system/bluetooth/btreceiver.h"
@@ -3888,6 +3890,25 @@ static void update_progress(void) {
 			audiobook_note_position(state.progress_current_secs, state.progress_total_secs,
 									changed || state.status != AUDIO_STATUS_PLAYING);
 		}
+		// The Timeline: the book starting or resuming, and pausing. By book,
+		// not file, so the step from one part to the next is not a play.
+		if (changed && (state.status == AUDIO_STATUS_PLAYING || state.status == AUDIO_STATUS_PAUSED)) {
+			static char timeline_book[512];
+			char book[512], file[512];
+			if (audiobook_current_book(book, sizeof(book), file, sizeof(file))) {
+				bool other_book = strcmp(timeline_book, book) != 0;
+				bool playing = state.status == AUDIO_STATUS_PLAYING;
+				if (playing || !other_book) {
+					char label[96];
+					audiobook_place_label(state.progress_current_secs, label, sizeof(label));
+					audiobookdb_timeline_add(book, playing ? TIMELINE_PLAY : TIMELINE_PAUSE, file,
+											 state.progress_current_secs, label);
+				}
+				if (playing) {
+					snprintf(timeline_book, sizeof(timeline_book), "%s", book);
+				}
+			}
+		}
 	}
 
 	// Where a podcast episode got to, kept per episode in the same spirit:
@@ -4063,6 +4084,54 @@ static void book_summary_action(void *user) {
 	audiobookextras_open_current_summary();
 }
 
+// The book playing: its Timeline, and going back to a spot of it.
+static int book_timeline_load(timeline_row_t *out, int max) {
+	char book[512];
+	if (!audiobook_current_book(book, sizeof(book), NULL, 0)) {
+		return 0;
+	}
+	audiobook_moment_t *moments = malloc(sizeof(*moments) * (size_t)max);
+	if (!moments) {
+		return 0;
+	}
+	int n = audiobookdb_timeline(book, moments, max);
+	for (int i = 0; i < n; i++) {
+		memset(&out[i], 0, sizeof(out[i]));
+		out[i].kind = (timeline_kind_t)moments[i].kind;
+		out[i].at = moments[i].at;
+		out[i].seconds = moments[i].seconds;
+		snprintf(out[i].file, sizeof(out[i].file), "%s", moments[i].file);
+		snprintf(out[i].label, sizeof(out[i].label), "%s", moments[i].label);
+	}
+	free(moments);
+	return n;
+}
+
+// As a bookmark goes: a seek in the file playing, else the book from there.
+static void book_timeline_go(const timeline_row_t *row) {
+	char book[512], file[512];
+	if (!audiobook_current_book(book, sizeof(book), file, sizeof(file))) {
+		return;
+	}
+	if (strcmp(file, row->file) == 0) {
+		device_state_seek(row->seconds);
+		audiobook_note_position(row->seconds, 0, true);
+		static device_state_t now;
+		device_state_get(&now);
+		if (now.status != AUDIO_STATUS_PLAYING) {
+			player_key_play_pause();
+		}
+		player_refresh_now_playing();
+	} else {
+		audiobooks_play_at(book, row->file, row->seconds);
+	}
+}
+
+static void book_timeline_action(void *user) {
+	(void)user;
+	timeline_open(book_timeline_load, book_timeline_go);
+}
+
 // The episode playing: its Timeline, and going back to a spot of it.
 static int episode_timeline_load(timeline_row_t *out, int max) {
 	static device_state_t now;
@@ -4115,6 +4184,7 @@ static void more_btn_event_cb(lv_event_t *e) {
 			{"audiobook_add_bookmark", book_add_bookmark_action, NULL},
 			{"bookmarks", book_bookmarks_action, NULL},
 			{"audiobook_summary", book_summary_action, NULL},
+			{"timeline", book_timeline_action, NULL},
 		};
 		popover_show(lv_event_get_current_target(e), BOOK_ITEMS, (int)(sizeof(BOOK_ITEMS) / sizeof(BOOK_ITEMS[0])));
 		return;

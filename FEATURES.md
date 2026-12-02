@@ -138,6 +138,7 @@ This is everything Sonix Plorp can do today on the HiBy **R1**.
 - **Rewind after pause** by a few seconds, so you don't lose the thread.
 - **Stop at the end of the chapter**.
 - **Bookmarks** (up to 64 per book) and the **summary** from the tags.
+- **Timeline** - each book's plays and pauses, newest first, with the time and the spot; tap one to go back there. Now Playing > ⋮ > Timeline.
 - The progress bar shows the whole book or just the current chapter.
 
 ### Audiobookshelf

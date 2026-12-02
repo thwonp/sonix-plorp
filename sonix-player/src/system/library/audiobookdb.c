@@ -170,6 +170,10 @@ bool audiobookdb_open(const char *db_path) {
 	exec("CREATE TABLE IF NOT EXISTS AUDIOBOOK_BOOKMARKS("
 		 "id INTEGER PRIMARY KEY, book TEXT, file TEXT, pos REAL, label TEXT DEFAULT '', created INT DEFAULT 0)");
 	exec("CREATE INDEX IF NOT EXISTS AUDIOBOOK_BOOKMARKS_BOOK ON AUDIOBOOK_BOOKMARKS(book)");
+	exec("CREATE TABLE IF NOT EXISTS AUDIOBOOK_TIMELINE("
+		 "id INTEGER PRIMARY KEY AUTOINCREMENT, book TEXT, kind INT, at INT DEFAULT 0, file TEXT, pos REAL,"
+		 " label TEXT DEFAULT '')");
+	exec("CREATE INDEX IF NOT EXISTS AUDIOBOOK_TIMELINE_BOOK ON AUDIOBOOK_TIMELINE(book)");
 
 	int books = 0;
 	sqlite3_stmt *stmt = NULL;
@@ -967,6 +971,65 @@ typedef struct {
 	double seconds;
 	char label[192];
 } bookmark_row_t;
+
+#define TIMELINE_KEEP 1000
+
+void audiobookdb_timeline_add(const char *book, int kind, const char *file, double seconds, const char *label) {
+	if (!book || !book[0] || !file || !file[0]) {
+		return;
+	}
+	pthread_mutex_lock(&db_lock);
+	sqlite3_stmt *stmt = NULL;
+	if (db && sqlite3_prepare_v2(db, "INSERT INTO AUDIOBOOK_TIMELINE(book,kind,at,file,pos,label) VALUES(?,?,?,?,?,?)",
+								 -1, &stmt, NULL) == SQLITE_OK) {
+		// The clock is lost at every power-off until the network brings it
+		// back: no time rather than one in 1970.
+		time_t now = time(NULL);
+		sqlite3_bind_text(stmt, 1, book, -1, SQLITE_TRANSIENT);
+		sqlite3_bind_int(stmt, 2, kind);
+		sqlite3_bind_int64(stmt, 3, now > 1600000000 ? (sqlite3_int64)now : 0);
+		sqlite3_bind_text(stmt, 4, file, -1, SQLITE_TRANSIENT);
+		sqlite3_bind_double(stmt, 5, seconds > 0 ? seconds : 0);
+		sqlite3_bind_text(stmt, 6, label ? label : "", -1, SQLITE_TRANSIENT);
+		sqlite3_step(stmt);
+		sqlite3_finalize(stmt);
+		char trim[160];
+		snprintf(trim, sizeof(trim),
+				 "DELETE FROM AUDIOBOOK_TIMELINE WHERE id <= (SELECT MAX(id) FROM AUDIOBOOK_TIMELINE) - %d",
+				 TIMELINE_KEEP);
+		exec_quiet(trim);
+	}
+	pthread_mutex_unlock(&db_lock);
+}
+
+int audiobookdb_timeline(const char *book, audiobook_moment_t *out, int max) {
+	if (!book || !book[0] || !out || max <= 0) {
+		return 0;
+	}
+	int n = 0;
+	pthread_mutex_lock(&db_lock);
+	sqlite3_stmt *stmt = NULL;
+	if (db && sqlite3_prepare_v2(db,
+								 "SELECT kind, at, file, pos, label FROM AUDIOBOOK_TIMELINE WHERE book=?"
+								 " ORDER BY id DESC LIMIT ?",
+								 -1, &stmt, NULL) == SQLITE_OK) {
+		sqlite3_bind_text(stmt, 1, book, -1, SQLITE_TRANSIENT);
+		sqlite3_bind_int(stmt, 2, max);
+		while (n < max && sqlite3_step(stmt) == SQLITE_ROW) {
+			audiobook_moment_t *m = &out[n++];
+			m->kind = sqlite3_column_int(stmt, 0);
+			m->at = (long long)sqlite3_column_int64(stmt, 1);
+			const char *file = (const char *)sqlite3_column_text(stmt, 2);
+			snprintf(m->file, sizeof(m->file), "%s", file ? file : "");
+			m->seconds = sqlite3_column_double(stmt, 3);
+			const char *label = (const char *)sqlite3_column_text(stmt, 4);
+			snprintf(m->label, sizeof(m->label), "%s", label ? label : "");
+		}
+		sqlite3_finalize(stmt);
+	}
+	pthread_mutex_unlock(&db_lock);
+	return n;
+}
 
 int audiobookdb_bookmarks_for_each(const char *book, audiobook_bookmark_cb cb, void *user) {
 	if (!book || !book[0] || !cb) {

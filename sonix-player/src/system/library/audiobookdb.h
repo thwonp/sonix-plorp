@@ -219,6 +219,21 @@ bool audiobookdb_bookmark_remove(long long id);
 typedef bool (*audiobook_bookmark_cb)(long long id, const char *file, double seconds, const char *label, void *user);
 int audiobookdb_bookmarks_for_each(const char *book, audiobook_bookmark_cb cb, void *user);
 
+// The Timeline: each book's plays and pauses, the last 1000 of all books,
+// beside the marks. `kind` is the player's (0 played, 1 paused).
+void audiobookdb_timeline_add(const char *book, int kind, const char *file, double seconds, const char *label);
+
+typedef struct {
+	int kind;
+	long long at; // unix time; 0 when the clock was not set
+	char file[512];
+	double seconds;
+	char label[96];
+} audiobook_moment_t;
+
+// One book's, the newest first. Returns how many were put in `out`.
+int audiobookdb_timeline(const char *book, audiobook_moment_t *out, int max);
+
 // The books on the card that have marks, by title, with how many each.
 typedef bool (*audiobook_bookmarked_book_cb)(const char *title, const char *book, int count, void *user);
 int audiobookdb_bookmarked_books_for_each(audiobook_bookmarked_book_cb cb, void *user);
