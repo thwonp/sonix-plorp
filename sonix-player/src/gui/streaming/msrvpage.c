@@ -274,8 +274,13 @@ static void do_fav(void *user) {
 						   (void *)(intptr_t)on);
 }
 
+// Where the picker goes once a playlist is chosen or a new one named: the list
+// it was opened from, or the player when Now Playing opened it.
+static lv_obj_t *picker_back;
+
 static void do_add_to_playlist(void *user) {
 	(void)user;
+	picker_back = list_screen;
 	open_picker();
 }
 
@@ -1553,7 +1558,7 @@ static void picker_new_cb(lv_event_t *e) {
 	if (switcher_back_drag_active()) {
 		return;
 	}
-	msrvui_entry_open("playlist_new_playlist", "playlist_name", "", list_screen, new_playlist_accepted);
+	msrvui_entry_open("playlist_new_playlist", "playlist_name", "", picker_back, new_playlist_accepted);
 }
 
 static void picker_pick_cb(lv_event_t *e) {
@@ -1564,7 +1569,7 @@ static void picker_pick_cb(lv_event_t *e) {
 	if (i < 0 || i >= picker_count) {
 		return;
 	}
-	switch_screen(list_screen);
+	switch_screen(picker_back);
 	menu_job(JOB_PL_ADD, picker[i].id, picker[i].title);
 }
 
@@ -1576,6 +1581,21 @@ static void fill_picker(void) {
 		lv_label_set_text(settingsrow_name_label(row), picker[i].title);
 	}
 	switch_screen(picker_screen);
+}
+
+bool msrvpage_add_track_to_playlist(const char *tag, const char *track_id, lv_obj_t *back) {
+	const msrv_ops_t *ops = ops_for_tag(tag);
+	if (!ops || !track_id || !track_id[0] || !ops->ready()) {
+		return false;
+	}
+	menu_ops = ops;
+	memset(&menu_item, 0, sizeof(menu_item));
+	menu_item.kind = MSRV_ITEM_TRACK;
+	snprintf(menu_item.id, sizeof(menu_item.id), "%s", track_id);
+	picker_back = back;
+	switcher_set_player_return(picker_screen); // backing out returns to the player
+	open_picker();
+	return true;
 }
 
 static void build_picker_page(gui_config_t *cfg) {

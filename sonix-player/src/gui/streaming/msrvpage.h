@@ -24,6 +24,12 @@ void msrvpage_source_changed(void);
 // False when that server is unknown or not ready.
 bool msrvpage_open_album(const char *tag, const char *album_id, const char *title);
 
+// "Add to playlist" for one server track (Now Playing): the server's own
+// playlist picker, which returns to `back` once a playlist is chosen and to
+// the player when backed out of. False
+// when the server is unknown or not signed in.
+bool msrvpage_add_track_to_playlist(const char *tag, const char *track_id, lv_obj_t *back);
+
 extern lv_obj_t *msrv_home_screen;
 extern lv_obj_t *msrv_list_screen;
 

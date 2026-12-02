@@ -28,6 +28,8 @@
 #include "src/gui/streaming/podcastcard.h"
 #include "src/gui/streaming/podcastpage.h"
 #include "src/system/streaming/podcastcache.h"
+#include "src/gui/streaming/msrvpage.h"
+#include "src/system/streaming/msrv.h"
 #include "src/system/streaming/msrvcache.h"
 #include "src/system/library/library.h"
 #include "src/system/playback/playlist.h"
@@ -1708,7 +1710,8 @@ static void open_details_cb(void *user) {
 }
 
 // "Add to playlist" for the track the player has loaded: the same picker the
-// library lists open, on the playing file.
+// library lists open, on the playing file. A Jellyfin/Plex track goes to that
+// server's playlists instead: its file is a cache entry that will not last.
 static void add_to_playlist_cb(void *user) {
 	(void)user;
 	device_state_t state;
@@ -1717,6 +1720,14 @@ static void add_to_playlist_cb(void *user) {
 		return;
 	}
 	player_sheet_close(false);
+	if (msrvcache_owns(state.current_file)) {
+		char tag[32], id[MSRV_ID_MAX];
+		if (!msrvcache_track_of(state.current_file, tag, sizeof(tag), id, sizeof(id)) ||
+			!msrvpage_add_track_to_playlist(tag, id, player_screen)) {
+			gui_notify_popup("msrv_cannot_reach_server");
+		}
+		return;
+	}
 	playlistpage_add_track(state.current_file);
 	switcher_set_player_return(playlistpage_screen);
 }
