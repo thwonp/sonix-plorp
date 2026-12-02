@@ -3,67 +3,53 @@
 
 #include <stdbool.h>
 
-// The sleep timers: the player stops by itself after a while.
+// The sleep timer: playback pauses by itself after a while, and the device
+// then goes to standby on its own idle timer (power.c: a pause is not
+// activity). One timer for music, books and podcasts alike; the Game Boy and
+// the Bluetooth receiver are not counted -- the player never says they play.
 //
-// Three of them, one per kind of listening, because the answer is not the same
-// for all three. Half an hour is a reasonable way to fall asleep to music and a
-// poor way to fall asleep to a book, and somebody who sets one for podcasts at
-// bedtime does not want it counting down over an album the next morning. Each
-// keeps its own switch and its own length, in its own corner of the config.
+// It counts only while something plays. With "Pause/Play resets the timer" on
+// (the default) every start of playback begins a full stretch: somebody who
+// presses play is awake. With it off, a pause holds what is left and play
+// carries on from there. Either way, once the time has run out, the next play
+// begins a full stretch rather than stopping again at once.
 //
-// One rule decides when any of them counts. The countdown starts fresh at every
-// transition into playing and runs only while something of that kind is
-// playing -- so pausing and starting again gives a full stretch back, and so
-// does pressing play after the timer has stopped the music. There is no
-// "resume where the countdown was": somebody who presses play is awake, and a
-// timer that gave them the four minutes left over from last time would be a
-// timer that had stopped doing its job.
-//
-// Which kind is playing is not this file's business to work out: the player
-// knows, and tells it. Radio, the Game Boy and the Bluetooth receiver are none
-// of the three -- there is no pause to give them -- so the player simply never
-// names them.
-//
-// Each counts down against the monotonic clock rather than by adding up ticks,
-// so a slow tick with the screen dark loses nothing: the tick only asks what
-// time it is now.
-typedef enum {
-	SLEEPTIMER_MUSIC = 0, // the card and media servers: one transport, one timer
-	SLEEPTIMER_AUDIOBOOK,
-	SLEEPTIMER_PODCAST,
-	SLEEPTIMER_COUNT,
-} sleeptimer_kind_t;
+// Counted against the monotonic clock, so a slow tick with the screen dark
+// loses nothing. Kept in [power]: sleep_timer, sleep_timer_minutes,
+// sleep_timer_reset.
 
-// Reads all three out of the config.
+// Reads the config (and, the first time, the old music timer's settings).
 void sleeptimer_init(void);
 
-bool sleeptimer_enabled(sleeptimer_kind_t kind);
-void sleeptimer_set_enabled(sleeptimer_kind_t kind, bool on);
+bool sleeptimer_enabled(void);
+void sleeptimer_set_enabled(bool on);
 
-// How long a stretch is, in minutes. Zero means the switch is on but no time
-// has been chosen, which arms nothing -- the wheels sitting at 00:00 are not a
-// request to stop immediately.
-int sleeptimer_minutes(sleeptimer_kind_t kind);
-void sleeptimer_set_minutes(sleeptimer_kind_t kind, int minutes);
+// How long a stretch is, in minutes. Zero means no time chosen, which arms
+// nothing.
+int sleeptimer_minutes(void);
+void sleeptimer_set_minutes(int minutes);
 
-// Which kind is playing, or SLEEPTIMER_COUNT for none of them. Told from the
-// one place in the player that sees every change of playback state; naming a
-// kind stops whichever other one was counting.
-void sleeptimer_note_playing(sleeptimer_kind_t kind);
+// Whether a pause and play begin a full stretch again.
+bool sleeptimer_resets(void);
+void sleeptimer_set_resets(bool on);
 
-// True while that stretch is actually counting down: the switch is on, a time
-// is set, and that kind is playing.
-bool sleeptimer_running(sleeptimer_kind_t kind);
+// Switched on and given a length.
+bool sleeptimer_armed(void);
 
-// True for any of the three, for a caller that only wants to know whether its
-// tick is worth running.
-bool sleeptimer_any_running(void);
+// Told by the player at every change of playback state. Stopped is not a
+// pause: the gap between two tracks reads as stopped, and must not begin a
+// new stretch; it holds what is left, as a pause does with resets off.
+typedef enum {
+	SLEEPTIMER_STOPPED,
+	SLEEPTIMER_PAUSED,
+	SLEEPTIMER_PLAYING,
+} sleeptimer_state_t;
+void sleeptimer_note(sleeptimer_state_t state);
 
-// True exactly once, on the tick that kind's time runs out. The caller stops
-// the music: this file has no business knowing how.
-bool sleeptimer_expired(sleeptimer_kind_t kind);
+// True while it is counting down.
+bool sleeptimer_running(void);
 
-// What is left of that stretch, in seconds, or 0 when it is not counting.
-int sleeptimer_remaining(sleeptimer_kind_t kind);
+// True exactly once, on the tick the time runs out. The caller pauses.
+bool sleeptimer_expired(void);
 
 #endif /* SLEEPTIMER_H */

@@ -519,7 +519,7 @@ sonix-player/
 │   │   │   ├── library/             index, tag reading, cover art, playlists, audiobooks, lyrics and
 │   │   │   │                        LRCLIB, play counts
 │   │   │   ├── net/                 HTTP, TLS, mDNS, transfer page
-│   │   │   ├── playback/            queue, play history, device state, audiobooks, sleep timers
+│   │   │   ├── playback/            queue, play history, device state, audiobooks, sleep timer
 │   │   │   └── streaming/           Jellyfin/Plex and podcast clients, downloads, OPML, caches
 
 │   │   │

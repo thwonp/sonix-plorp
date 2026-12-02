@@ -9,11 +9,10 @@
 #include "src/gui/shell/gui.h"
 #include "src/gui/shell/icons.h"
 #include "src/gui/settings/musicsettings.h"
+#include "src/gui/settings/powersettings.h"
 #include "src/gui/audio/peqpage.h"
-#include "src/gui/library/audiobooks.h"
 #include "src/gui/nowplaying/player.h"
 #include "src/gui/shell/scrolltext.h"
-#include "src/gui/streaming/podcastpage.h"
 #include "src/gui/wireless/wifitransfer.h"
 #include "src/gui/shell/theme.h"
 #include "src/gui/shell/toast.h"
@@ -80,9 +79,7 @@ static lv_obj_t *wifi_btn, *bt_btn;
 static lv_obj_t *fade_btn, *gain_btn;
 static lv_obj_t *lineout_btn;
 static lv_obj_t *peq_btn;
-static lv_obj_t *sleep_music_btn;
-static lv_obj_t *sleep_audiobook_btn;
-static lv_obj_t *sleep_podcast_btn;
+static lv_obj_t *sleep_btn;
 static lv_obj_t *wifi_transfer_btn;
 static lv_obj_t *gapless_btn;
 
@@ -111,9 +108,7 @@ static const char *const button_key[QP_BTN_COUNT] = {
 	[QP_BTN_GAIN] = "gain",
 	[QP_BTN_LINEOUT] = "lineout",
 	[QP_BTN_PEQ] = "peq",
-	[QP_BTN_SLEEP_MUSIC] = "sleep_music",
-	[QP_BTN_SLEEP_AUDIOBOOK] = "sleep_audiobook",
-	[QP_BTN_SLEEP_PODCAST] = "sleep_podcast",
+	[QP_BTN_SLEEP] = "sleep",
 	[QP_BTN_WIFI_TRANSFER] = "wifi_transfer",
 	[QP_BTN_GAPLESS] = "gapless",
 };
@@ -127,9 +122,7 @@ static const char *const button_tag[QP_BTN_COUNT] = {
 	[QP_BTN_GAIN] = "gain",
 	[QP_BTN_LINEOUT] = "quickpanel_line_out",
 	[QP_BTN_PEQ] = "peq",
-	[QP_BTN_SLEEP_MUSIC] = "quickpanel_sleep_music",
-	[QP_BTN_SLEEP_AUDIOBOOK] = "quickpanel_sleep_audiobook",
-	[QP_BTN_SLEEP_PODCAST] = "quickpanel_sleep_podcast",
+	[QP_BTN_SLEEP] = "sleep_timer",
 	[QP_BTN_WIFI_TRANSFER] = "wifitransfer_title",
 	[QP_BTN_GAPLESS] = "musicsettings_gapless_playback",
 };
@@ -873,8 +866,17 @@ static uint8_t parse_list(const char *saved, uint8_t *out, uint8_t cap, bool *pl
 			out[n++] = QP_BTN_NONE;
 			continue;
 		}
+		// The three sleep timers of older builds are the one now, in the place of
+		// whichever comes first.
+		static const char *const OLD_SLEEP[] = {"sleep_music", "sleep_audiobook", "sleep_podcast"};
+		bool old_sleep = false;
+		for (int k = 0; k < 3; k++) {
+			old_sleep |= len == strlen(OLD_SLEEP[k]) && strncmp(OLD_SLEEP[k], start, len) == 0;
+		}
 		for (int i = 0; i < QP_BTN_COUNT && len; i++) {
-			if (placed[i] || strlen(button_key[i]) != len || strncmp(button_key[i], start, len) != 0) {
+			bool named = old_sleep ? i == QP_BTN_SLEEP
+								   : strlen(button_key[i]) == len && strncmp(button_key[i], start, len) == 0;
+			if (placed[i] || !named) {
 				continue;
 			}
 			placed[i] = true;
@@ -936,12 +938,11 @@ static void order_load(void) {
 			continue;
 		}
 		// Crossfade, which the migration below is taking out on purpose, and the
-		// buttons that arrive into a panel already holding eight: the three sleep
-		// timers, Wi-Fi transfer and gapless. Appending them would change a
+		// buttons that arrive into a panel already holding eight: the sleep
+		// timer, Wi-Fi transfer and gapless. Appending them would change a
 		// panel nobody asked to change, so they wait among the unused ones, where
 		// the settings page shows them.
-		bool waits = i == QP_BTN_SLEEP_MUSIC || i == QP_BTN_SLEEP_AUDIOBOOK || i == QP_BTN_SLEEP_PODCAST ||
-					 i == QP_BTN_WIFI_TRANSFER || i == QP_BTN_GAPLESS;
+		bool waits = i == QP_BTN_SLEEP || i == QP_BTN_WIFI_TRANSFER || i == QP_BTN_GAPLESS;
 		if ((saved_version < 2 && i == QP_BTN_FADE) || waits) {
 			hidden[hidden_n++] = (uint8_t)i;
 		} else {
@@ -1035,12 +1036,8 @@ static lv_obj_t *button_widget(quickpanel_button_t which) {
 		return lineout_btn;
 	case QP_BTN_PEQ:
 		return peq_btn;
-	case QP_BTN_SLEEP_MUSIC:
-		return sleep_music_btn;
-	case QP_BTN_SLEEP_AUDIOBOOK:
-		return sleep_audiobook_btn;
-	case QP_BTN_SLEEP_PODCAST:
-		return sleep_podcast_btn;
+	case QP_BTN_SLEEP:
+		return sleep_btn;
 	case QP_BTN_WIFI_TRANSFER:
 		return wifi_transfer_btn;
 	case QP_BTN_GAPLESS:
@@ -1243,12 +1240,8 @@ const lv_image_dsc_t *quickpanel_button_icon(quickpanel_button_t button) {
 		return &icon_lineout;
 	case QP_BTN_PEQ:
 		return &icon_peq_quick;
-	case QP_BTN_SLEEP_MUSIC:
-		return &icon_sleep_music_quick;
-	case QP_BTN_SLEEP_AUDIOBOOK:
-		return &icon_sleep_audiobook_quick;
-	case QP_BTN_SLEEP_PODCAST:
-		return &icon_sleep_podcast_quick;
+	case QP_BTN_SLEEP:
+		return &icon_sleep_quick;
 	case QP_BTN_WIFI_TRANSFER:
 		return &icon_wifi_transfer_quick;
 	case QP_BTN_GAPLESS:
@@ -1320,10 +1313,6 @@ static void circle_button_set_on(lv_obj_t *btn, bool on) {
 	}
 }
 
-// Whether that timer will actually stop the music: the switch on AND a length
-// chosen. See the note over the handlers.
-static bool sleep_timer_armed(sleeptimer_kind_t kind);
-
 // Repaints every round control from the state it switches, so the panel shows
 // the truth even when the setting was changed somewhere else.
 static void refresh_audio_buttons(void) {
@@ -1333,9 +1322,8 @@ static void refresh_audio_buttons(void) {
 	circle_button_set_on(bt_btn, bluetooth_get_enabled());
 	circle_button_set_on(fade_btn, musicsettings_fade_enabled());
 	circle_button_set_on(peq_btn, peq_get_enabled());
-	circle_button_set_on(sleep_music_btn, sleep_timer_armed(SLEEPTIMER_MUSIC));
-	circle_button_set_on(sleep_audiobook_btn, sleep_timer_armed(SLEEPTIMER_AUDIOBOOK));
-	circle_button_set_on(sleep_podcast_btn, sleep_timer_armed(SLEEPTIMER_PODCAST));
+	// On means it will actually pause the music: switched on AND a length.
+	circle_button_set_on(sleep_btn, sleeptimer_armed());
 	circle_button_set_on(wifi_transfer_btn, wifitransfer_get_enabled());
 
 	// Bit-perfect holds the effects off (musicsettings.c): their buttons are
@@ -1525,33 +1513,24 @@ static void fade_clicked_cb(lv_event_t *e) {
 }
 
 // ---------------------------------------------------------------------------
-// The sleep timers
+// The sleep timer
 //
-// Three switches for three timers, and what they are for is the switching OFF:
-// "it is later than I thought, do not stop" is a thing somebody thinks with the
-// player already in their hand, without wanting to walk into the settings page
-// of whichever of the three is counting.
-//
-// Lit means it will actually stop the music, which is the switch AND a length:
+// Lit means it will actually pause the music, which is the switch AND a length:
 // the switch on with the wheels at 00:00 arms nothing (see sleeptimer.h), and a
-// button lit for that would be a button that lies. Pressing one with no length
+// button lit for that would be a button that lies. Pressing it with no length
 // chosen says so rather than lighting up and doing nothing.
 // ---------------------------------------------------------------------------
 
-static bool sleep_timer_armed(sleeptimer_kind_t kind) {
-	return sleeptimer_enabled(kind) && sleeptimer_minutes(kind) > 0;
-}
-
-static void sleep_timer_clicked(sleeptimer_kind_t kind) {
+static void sleep_clicked_cb(lv_event_t *e) {
+	(void)e;
 	if (long_press_consumed) {
 		long_press_consumed = false;
 		return;
 	}
-
-	if (sleeptimer_enabled(kind)) {
-		sleeptimer_set_enabled(kind, false);
-	} else if (sleeptimer_minutes(kind) > 0) {
-		sleeptimer_set_enabled(kind, true);
+	if (sleeptimer_enabled()) {
+		sleeptimer_set_enabled(false);
+	} else if (sleeptimer_minutes() > 0) {
+		sleeptimer_set_enabled(true);
 	} else {
 		gui_notify_popup("quickpanel_sleep_no_length");
 		return;
@@ -1559,33 +1538,13 @@ static void sleep_timer_clicked(sleeptimer_kind_t kind) {
 	toggled();
 }
 
-static void sleep_music_clicked_cb(lv_event_t *e) {
-	(void)e;
-	sleep_timer_clicked(SLEEPTIMER_MUSIC);
-}
-
-static void sleep_audiobook_clicked_cb(lv_event_t *e) {
-	(void)e;
-	sleep_timer_clicked(SLEEPTIMER_AUDIOBOOK);
-}
-
-static void sleep_podcast_clicked_cb(lv_event_t *e) {
-	(void)e;
-	sleep_timer_clicked(SLEEPTIMER_PODCAST);
-}
-
 static void open_page(lv_obj_t *screen);
 
-// A hold opens the page that sets the length: the playback options for music,
-// the audiobook options, the podcast settings. Looked up at the press rather
-// than when the buttons are made, since not every one of those pages exists
-// by then.
+// A hold opens Power settings, where the length is chosen. Looked up at the
+// press, not when the button is made.
 static void sleep_page_cb(lv_event_t *e) {
-	sleeptimer_kind_t kind = (sleeptimer_kind_t)(intptr_t)lv_event_get_user_data(e);
-	lv_obj_t *screen = kind == SLEEPTIMER_MUSIC		 ? musicsettings_playback_screen()
-					   : kind == SLEEPTIMER_AUDIOBOOK ? audiobooksettings_screen
-													  : podcastpage_settings_screen();
-	open_page(screen);
+	(void)e;
+	open_page(powersettings_screen);
 }
 
 // Wi-Fi transfer. The server lives only as long as its page is open (see
@@ -1880,21 +1839,10 @@ void quickpanel_init(gui_config_t *cfg) {
 	lv_obj_add_event_cb(peq_btn, peq_clicked_cb, LV_EVENT_CLICKED, NULL);
 	lv_obj_add_event_cb(peq_btn, open_page_cb, LV_EVENT_LONG_PRESSED, peqpage_screen());
 
-	// Each of the three opens, on a long press, the page of its own kind of
-	// listening, where its length is chosen.
-	sleep_music_btn = make_circle_button(row, &icon_sleep_music_quick);
-	lv_obj_add_event_cb(sleep_music_btn, sleep_music_clicked_cb, LV_EVENT_CLICKED, NULL);
-	lv_obj_add_event_cb(sleep_music_btn, sleep_page_cb, LV_EVENT_LONG_PRESSED, (void *)(intptr_t)SLEEPTIMER_MUSIC);
-
-	sleep_audiobook_btn = make_circle_button(row, &icon_sleep_audiobook_quick);
-	lv_obj_add_event_cb(sleep_audiobook_btn, sleep_audiobook_clicked_cb, LV_EVENT_CLICKED, NULL);
-	lv_obj_add_event_cb(sleep_audiobook_btn, sleep_page_cb, LV_EVENT_LONG_PRESSED,
-						(void *)(intptr_t)SLEEPTIMER_AUDIOBOOK);
-
-	sleep_podcast_btn = make_circle_button(row, &icon_sleep_podcast_quick);
-	lv_obj_add_event_cb(sleep_podcast_btn, sleep_podcast_clicked_cb, LV_EVENT_CLICKED, NULL);
-	lv_obj_add_event_cb(sleep_podcast_btn, sleep_page_cb, LV_EVENT_LONG_PRESSED,
-						(void *)(intptr_t)SLEEPTIMER_PODCAST);
+	// A tap switches the sleep timer; a hold opens Power settings for its length.
+	sleep_btn = make_circle_button(row, &icon_sleep_quick);
+	lv_obj_add_event_cb(sleep_btn, sleep_clicked_cb, LV_EVENT_CLICKED, NULL);
+	lv_obj_add_event_cb(sleep_btn, sleep_page_cb, LV_EVENT_LONG_PRESSED, NULL);
 
 	// A tap opens the page with the server starting; a hold opens it as it is.
 	wifi_transfer_btn = make_circle_button(row, &icon_wifi_transfer_quick);

@@ -186,9 +186,7 @@ ICONS = [
     ("wifi-transfer-quick.svg", "wifi_transfer_quick", 46),
     # One sleep timer per kind of listening: there are three of them, and
     # stopping one from the control centre must not stop another.
-    ("sleep-timer-music.svg", "sleep_music_quick", 46),
-    ("sleep-timer-audiobook.svg", "sleep_audiobook_quick", 46),
-    ("sleep-timer-podcast.svg", "sleep_podcast_quick", 46),
+    ("sleep-timer.svg", "sleep_quick", 46),
     # Gapless: two drawings and not one recoloured, because what changes is
     # the gap itself -- the two halves apart while off, closed up while on.
     ("gapless-on-quick.svg", "gapless_on_quick", 46),

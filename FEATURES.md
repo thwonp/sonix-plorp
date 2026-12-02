@@ -54,7 +54,7 @@ This is everything Sonix Plorp can do today on the HiBy **R1**.
 - **Fade** - the end of a track fades into the next one, from 1 to 12 seconds.
 - **ReplayGain** - off, by track or by album, read from the tags.
 - **Remember track** - the queue and the position are still there after a restart. You can also open Now Playing straight away at startup.
-- **Sleep timer** - set a time and the playback pauses by itself when it runs out. There is one for music, one for audiobooks and one for podcasts.
+- **Sleep timer** - one for everything (Settings > Power, or hold its button in the Control centre). Playback pauses when the time is up, then the player goes to standby. Pause/Play starts the time over, unless you turn that off.
 
 ## Now Playing
 
@@ -169,7 +169,7 @@ This is everything Sonix Plorp can do today on the HiBy **R1**.
 
 ## Control centre and status bar
 
-- Pull down from the status bar (or tap it) to open the **Control centre**: what is playing, brightness, and buttons for Wi-Fi, Bluetooth, Wi-Fi transfer, EQ, PEQ, MSEB, Fade, Gapless, Gain, Line out and the three sleep timers.
+- Pull down from the status bar (or tap it) to open the **Control centre**: what is playing, brightness, and buttons for Wi-Fi, Bluetooth, Wi-Fi transfer, EQ, PEQ, MSEB, Fade, Gapless, Gain, Line out and the sleep timer.
 - Tap the title or the artist of what is playing to open **Now Playing**.
 - Choose which buttons are shown and in what order.
 - The status bar shows the clock and the battery, and can stay on in Now Playing too.

@@ -26,9 +26,6 @@ extern lv_obj_t *podcast_list_screen;
 // cannot be done (section disabled).
 bool podcastpage_open_feed(long long feed_id, const char *title);
 
-// The podcast settings page, which holds the podcast sleep timer: what the
-// control centre's sleep button for podcasts opens on a long press.
-lv_obj_t *podcastpage_settings_screen(void);
 
 // Back to the section on the followed podcasts: where the OPML import ends.
 void podcastpage_open_followed(void);

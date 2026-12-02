@@ -531,40 +531,24 @@ static void audiobook_seek_by(double delta, const device_state_t *state) {
 	audiobook_note_position(target, length, true);
 }
 
+// The sleep timer counts what goes through the transport: the card, a media
+// server, a book, a podcast. The Game Boy and the Bluetooth receiver push their
+// sound out through the external path and have no pause to give, so they are
+// told as stopped (neither reports playing here today; written down so that it
+// stays true if they ever start to).
+static sleeptimer_state_t sleeptimer_state_of(audio_status_t status) {
+	if (gearboy_running() || btreceiver_is_active()) {
+		return SLEEPTIMER_STOPPED;
+	}
+	return status == AUDIO_STATUS_PLAYING  ? SLEEPTIMER_PLAYING
+		   : status == AUDIO_STATUS_PAUSED ? SLEEPTIMER_PAUSED
+										   : SLEEPTIMER_STOPPED;
+}
+
 // Applies a playback status to the play/pause button and the progress timer.
 // Called both optimistically (right after a button press, before the audio
 // thread has caught up) and from update_progress() every poll, which is what
 // keeps the UI from going stale if the track stops on its own.
-// Which sleep timer, if any, owns what is playing.
-//
-// Books and podcasts have their own because they are listened to differently: a
-// stretch that is right for falling asleep to music is not the one somebody
-// chose for a chapter, and a podcast timer set at bedtime should not be counting
-// down over an album the next morning. Everything else the transport plays --
-// the card, a media server -- is one thing and gets one timer.
-//
-// Two sources are neither, and for the same reason: they do not go through
-// the player's transport at all. The Game Boy and the Bluetooth receiver push
-// their sound out through the external path, and there is no pause to give
-// them -- stopping the emulator is stopping the game, and stopping the
-// receiver is silence in a room where somebody else's phone is still playing.
-// Neither reports playing here today; they are written down so that it stays
-// true if they ever start to.
-static sleeptimer_kind_t sleeptimer_kind_playing(void) {
-	if (gearboy_running() || btreceiver_is_active()) {
-		return SLEEPTIMER_COUNT;
-	}
-	if (audiobook_is_playing()) {
-		return SLEEPTIMER_AUDIOBOOK;
-	}
-	char path[512];
-	audio_get_current_file(path, sizeof(path));
-	if (podcastcache_is_episode(path)) {
-		return SLEEPTIMER_PODCAST;
-	}
-	return SLEEPTIMER_MUSIC;
-}
-
 static void apply_playback_status(audio_status_t status) {
 	bool playing = (status == AUDIO_STATUS_PLAYING);
 
@@ -603,12 +587,11 @@ static void apply_playback_status(audio_status_t status) {
 
 	// Every route into and out of playing comes through here -- the button, the
 	// side keys, the end of a track, a remote, the poll putting the screen back
-	// in step with the engine -- so it is the one place the sleep timers can be
-	// told without being told twice. It is also the one place that knows what
-	// is playing well enough to say which of the three it belongs to.
-	sleeptimer_note_playing(playing ? sleeptimer_kind_playing() : SLEEPTIMER_COUNT);
+	// in step with the engine -- so it is the one place the sleep timer can be
+	// told without being told twice.
+	sleeptimer_note(sleeptimer_state_of(status));
 	if (sleep_timer) {
-		if (sleeptimer_any_running()) {
+		if (sleeptimer_running()) {
 			lv_timer_resume(sleep_timer);
 		} else {
 			lv_timer_pause(sleep_timer);
@@ -4363,11 +4346,7 @@ void player_output_unplugged(const char *what) {
 // of falling asleep to something is finding it where it was in the morning.
 static void sleep_timer_cb(lv_timer_t *timer) {
 	(void)timer;
-	bool expired = false;
-	for (int i = 0; i < SLEEPTIMER_COUNT; i++) {
-		expired = sleeptimer_expired((sleeptimer_kind_t)i) || expired;
-	}
-	if (!expired || audio_get_status() != AUDIO_STATUS_PLAYING) {
+	if (!sleeptimer_expired() || audio_get_status() != AUDIO_STATUS_PLAYING) {
 		return;
 	}
 

@@ -11,6 +11,7 @@
 #include "src/system/device/led.h"
 #include "src/system/device/power.h"
 #include "src/system/device/system.h"
+#include "src/system/playback/sleeptimer.h"
 
 lv_obj_t *powersettings_screen;
 
@@ -239,8 +240,62 @@ static void standby_toggled_cb(lv_event_t *e) {
 	refresh_labels();
 }
 
+// The sleep timer (sleeptimer.h): its switch and length on one card, and
+// whether a pause and play start it over. The control centre switches it too,
+// so the card is read again whenever the page comes up or is refreshed under
+// the panel.
+static settingsrow_duration_t sleep_row;
+static lv_obj_t *sleep_reset_switch;
+
+static void sleep_refresh(void) {
+	settingsrow_duration_set_minutes(&sleep_row, sleeptimer_minutes());
+	settingsrow_duration_expanded(&sleep_row, sleeptimer_enabled());
+	settingsrow_duration_repaint(&sleep_row);
+	lv_obj_set_state(sleep_reset_switch, LV_STATE_CHECKED, sleeptimer_resets());
+}
+
+static void sleep_toggle_cb(lv_event_t *e) {
+	(void)e;
+	sleeptimer_set_enabled(lv_obj_has_state(sleep_row.toggle, LV_STATE_CHECKED));
+	sleep_refresh();
+}
+
+static void sleep_wheel_cb(lv_event_t *e) {
+	(void)e;
+	sleeptimer_set_minutes(settingsrow_duration_minutes(&sleep_row));
+}
+
+static void sleep_reset_cb(lv_event_t *e) {
+	sleeptimer_set_resets(lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED));
+}
+
+static void page_loaded_cb(lv_event_t *e) {
+	(void)e;
+	sleep_refresh();
+}
+
+static void add_note(lv_obj_t *container, const char *key) {
+	lv_obj_t *note = lv_label_create(container);
+	lv_label_set_long_mode(note, LV_LABEL_LONG_WRAP);
+	lv_obj_set_width(note, lv_pct(100));
+	lv_obj_add_style(note, &theme_style_text_dim, 0);
+	lv_obj_set_style_text_font(note, &font_ui_22, 0);
+	lv_label_set_text(note, tr(key));
+}
+
 void powersettings_init(gui_config_t *cfg) {
 	lv_obj_t *container = settingsrow_page(powersettings_screen, cfg, "power");
+
+	// The sleep timer first: when it runs out playback pauses, and Standby
+	// below then takes over after its own time.
+	settingsrow_toggle_duration(container, "sleep_timer", sleep_toggle_cb, sleep_wheel_cb, &sleep_row);
+	add_note(container, "power_sleep_timer_note");
+	settingsrow_toggle(container, "power_sleep_timer_reset", &sleep_reset_switch, sleep_reset_cb);
+	add_note(container, "power_sleep_timer_reset_note");
+	sleep_refresh();
+	theme_register_refresh(sleep_refresh);
+	lv_obj_add_event_cb(powersettings_screen, page_loaded_cb, LV_EVENT_SCREEN_LOADED, NULL);
+	lv_obj_add_event_cb(powersettings_screen, page_loaded_cb, LV_EVENT_REFRESH, NULL);
 
 	// Suspend-to-RAM standby: suspends the player a while after the screen goes
 	// off to save battery, and playback resumes on wake. On by default. What it
