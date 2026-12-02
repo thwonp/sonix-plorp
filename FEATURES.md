@@ -92,7 +92,7 @@ This is everything Sonix Plorp can do today on the HiBy **R1**.
 - **Volume limit** - a maximum volume for each output.
 - **Volume steps** - how much one press of the volume key changes the volume.
 - **Line out** - the jack goes to a fixed level for an amplifier, and your volume comes back when you turn it off.
-- **USB DAC** - connect the player to a computer and it becomes its sound card, from 32 kHz to 384 kHz. You can choose whether it charges at the same time.
+- **USB DAC** - connect the player to a computer and it becomes its sound card, from 32 kHz to 384 kHz. The charging indicator can be hidden while it plays (the battery still charges).
 - **USB audio out** - plug a USB DAC or USB-C headphones into the player.
 
 ## Streaming

@@ -79,12 +79,8 @@ unsigned usbdac_serial(void);
 // Charging
 // ---------------------------------------------------------------------------
 //
-// "Limited USB current" in the stock settings, and the reason it exists: a DAC
-// drawing charge current off the same cable it is taking audio from is a noise
-// source, and some people would rather run off the battery.
-//
-// It stops the charge rather than throttling the input: the cable keeps
-// supplying the player, and only what would go into the battery is held off.
+// On the R1 this only hides the charge indication (battery bolt and LED): the
+// AXP2101 keeps charging from the cable whatever is set, and the popup says so.
 // Remembered in config as [usb] dac_charge_disable and applied whenever DAC
 // mode starts.
 void usbdac_set_charging(bool enabled);

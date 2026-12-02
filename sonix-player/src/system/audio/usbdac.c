@@ -411,7 +411,7 @@ static void apply_charging(void) {
 	// its charger off. What the choice changes is the indication -- with it
 	// off the battery icon and the LED stop showing a charge.
 	system_suppress_charging(!on);
-	printf("usbdac: charging %s while in DAC mode\n", on ? "allowed" : "held off");
+	printf("usbdac: charge indicator %s while in DAC mode\n", on ? "shown" : "hidden");
 }
 
 // The live answer, cached here rather than read back out of the config every
