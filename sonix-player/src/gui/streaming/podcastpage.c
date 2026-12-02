@@ -1,5 +1,6 @@
 #include "podcastpage.h"
 
+#include <errno.h>
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -75,8 +76,10 @@
 //
 // A podcast's episodes go up to the catalogue's own maximum per request, 1000.
 // Search results and the chart stop at four pages.
-// The arrays are static and sized for the larger of the two; their pages only
-// take memory once entries are written into them.
+// The arrays are sized for the larger of the two. They live on the heap only
+// while the section is in use (see section_release): each is a block of its
+// own, over the 96 kB mmap threshold main.c pins, so its pages only take memory
+// once entries are written into them and free() hands them back to the kernel.
 #define PODCAST_MAX_HELD PODCASTPAGE_FEED_MAX
 #define PODCAST_FEEDS_MAX (4 * PODCAST_LIMIT)
 
@@ -190,12 +193,18 @@ static pthread_cond_t result_taken = PTHREAD_COND_INITIALIZER;
 static job_t pending;
 static bool have_pending;
 static bool worker_started;
+static bool worker_running; // a job taken and not yet answered
 
 // The results. Two arrays and not one because a podcast and an episode do not
 // share fields, and merging them into a single struct would leave half the
 // fields empty in every row.
-static podcast_feed_t result_feeds[PODCAST_MAX_HELD];
-static podcast_episode_t result_episodes[PODCAST_MAX_HELD];
+//
+// result_feeds is PODCAST_MAX_HELD long, allocated on the GUI thread the first
+// time a list needs it (feeds_ready) and NULL after section_release: the worker
+// answers "out of memory" when it finds none. result_episodes is a podcast's
+// list as the page took it (feed_done_cb), exactly feed_count long.
+static podcast_feed_t *result_feeds;
+static podcast_episode_t *result_episodes;
 static int result_count;
 static int result_from; // from which row the on-screen list is (re)drawn
 static int result_want; // how many entries were asked for
@@ -211,6 +220,13 @@ static char result_title[160];
 // next job: without that, a second job could rewrite the arrays while the first
 // was still being drawn.
 static bool result_pending;
+
+static bool feeds_ready(void) {
+	if (!result_feeds) {
+		result_feeds = calloc(PODCAST_MAX_HELD, sizeof(*result_feeds));
+	}
+	return result_feeds != NULL;
+}
 
 // Kept for the heading, whose reserved width follows the corner buttons.
 static gui_config_t *g_cfg;
@@ -237,7 +253,15 @@ static void prefetch_urgent(const char *wanted_path);
 static bool show_card_now(void);
 static void backfill_start(void);
 
+// The section was left from its root (list_back_guard) and not entered again:
+// its memory goes back as soon as nothing can still write into it.
+static bool section_left;
+static void section_release(void);
+
 static void submit(const job_t *job) {
+	if (job->kind == JOB_SEARCH || job->kind == JOB_TRENDING || job->kind == JOB_FOLLOWED) {
+		feeds_ready(); // the worker answers "out of memory" without it
+	}
 	pthread_mutex_lock(&job_lock);
 	// One job waits at a time: a podcast's page whose list is pushed out by
 	// another job is told, so that it asks again rather than wait for nothing.
@@ -380,8 +404,9 @@ typedef struct {
 
 static row_t rows[ROW_POOL];
 
-// The podcasts on the card, when that is the list on screen.
-static podcastcard_show_t card_shows[PODCASTCARD_MAX_SHOWS];
+// The podcasts on the card, PODCASTCARD_MAX_SHOWS of them, while that is the
+// list on screen: allocated by show_card_now, freed when another list is drawn.
+static podcastcard_show_t *card_shows;
 
 // How many episodes the card holds for each followed podcast, for the line
 // under its name.
@@ -392,8 +417,13 @@ static int followed_on_card[PODCASTSUBS_MAX];
 // scroll.
 static lv_obj_t *list_body;
 
-static char row_cover_url[PODCAST_MAX_HELD][NETART_URL_MAX];
-static cover_image_t row_images[PODCAST_MAX_HELD];
+// Both PODCAST_MAX_HELD long, or NULL. The addresses belong to one list: fill_list
+// allocates them, art_forget_rows frees them. The pictures are allocated by
+// art_request_visible before it asks for any, and freed with the pixels in them
+// once every request has been called off (art_forget_rows, art_drop_pictures),
+// so a cover still arriving always has somewhere to go.
+static char (*row_cover_url)[NETART_URL_MAX];
+static cover_image_t *row_images;
 static bool row_has_image[PODCAST_MAX_HELD];
 
 // Which row the picture on this one belongs to, or -1 for a row showing the
@@ -678,8 +708,20 @@ static void card_art_request_visible(void) {
 }
 
 static void art_request_visible(void) {
+	if (list_count == 0) {
+		return;
+	}
+	if (!row_images) {
+		row_images = calloc(PODCAST_MAX_HELD, sizeof(*row_images));
+		if (!row_images) {
+			return; // the rows keep the microphone
+		}
+	}
 	if (list_kind == JOB_CARD) {
 		card_art_request_visible();
+		return;
+	}
+	if (!row_cover_url) {
 		return;
 	}
 	for (int i = 0; i < ROW_POOL; i++) {
@@ -830,6 +872,20 @@ static void list_scrolled_cb(lv_event_t *e) {
 	maybe_load_more();
 }
 
+// Only once nothing can still deliver into them: every slot released first.
+static void row_images_free(void) {
+	if (!row_images) {
+		return;
+	}
+	// Only an owner has pixels of its own; a row that borrowed one holds a
+	// zeroed image, and freeing that is nothing.
+	for (int row = 0; row < PODCAST_MAX_HELD; row++) {
+		cover_free(&row_images[row]);
+	}
+	free(row_images);
+	row_images = NULL;
+}
+
 static void art_forget_rows(void) {
 	for (int slot = 0; slot < ROW_ART_SLOTS; slot++) {
 		art_release_slot(slot);
@@ -848,14 +904,13 @@ static void art_forget_rows(void) {
 		rows[i].index = -1;
 	}
 	for (int row = 0; row < PODCAST_MAX_HELD; row++) {
-		row_cover_url[row][0] = '\0';
 		row_has_image[row] = false;
 		row_art_failed[row] = false;
 		row_image_source[row] = -1;
-		// Only an owner has pixels of its own; a row that borrowed one holds a
-		// zeroed image, and freeing that is nothing.
-		cover_free(&row_images[row]);
 	}
+	row_images_free();
+	free(row_cover_url);
+	row_cover_url = NULL;
 }
 
 // Gives the decoded thumbnails back without taking the list apart: the entries
@@ -875,13 +930,13 @@ static void art_drop_pictures(void) {
 	for (int row = 0; row < PODCAST_MAX_HELD; row++) {
 		row_has_image[row] = false;
 		row_image_source[row] = -1;
-		cover_free(&row_images[row]);
 	}
 	// Back to the microphone, after the state says there is no picture and
 	// before anything can draw the freed pixels.
 	for (int i = 0; i < ROW_POOL; i++) {
 		paint_thumb(rows[i].thumb, rows[i].index);
 	}
+	row_images_free();
 }
 
 // Two hundred and forty rows of 60x60 is 1.7 MB, held until the list is
@@ -906,6 +961,7 @@ static void art_drop_cb(lv_timer_t *timer) {
 
 static void list_loaded_cb(lv_event_t *e) {
 	(void)e;
+	section_left = false;
 	if (art_drop_timer) {
 		lv_timer_pause(art_drop_timer); // back before the wait ran out
 	}
@@ -920,6 +976,10 @@ static void list_loaded_cb(lv_event_t *e) {
 
 static void list_unloaded_cb(lv_event_t *e) {
 	(void)e;
+	if (section_left) {
+		section_release();
+		return;
+	}
 	if (art_drop_timer) {
 		lv_timer_reset(art_drop_timer);
 		lv_timer_resume(art_drop_timer);
@@ -1133,11 +1193,19 @@ static void fill_list(int from) {
 
 	list_kind = result_kind;
 	list_count = result_count;
+	if (list_kind != JOB_CARD) {
+		free(card_shows);
+		card_shows = NULL;
+	}
 
 	// The addresses of every entry, on screen or not, because the lending looks
 	// for a row that already holds this address and the row that holds it is
-	// usually one nobody can see.
-	for (int i = from; i < result_count && i < PODCAST_MAX_HELD && list_kind != JOB_CARD; i++) {
+	// usually one nobody can see. Without room for them the rows keep the
+	// microphone.
+	if (list_kind != JOB_CARD && result_count > 0 && !row_cover_url) {
+		row_cover_url = calloc(PODCAST_MAX_HELD, sizeof(*row_cover_url));
+	}
+	for (int i = from; row_cover_url && i < result_count && i < PODCAST_MAX_HELD && list_kind != JOB_CARD; i++) {
 		snprintf(row_cover_url[i], sizeof(row_cover_url[0]), "%s", result_feeds[i].image);
 	}
 	if (list_kind == JOB_FOLLOWED) {
@@ -1306,7 +1374,8 @@ static bool list_back_has_step(void) { return list_history_len > 0; }
 static bool list_back_guard(void) {
 	if (list_history_len == 0) {
 		have_current_list = false;
-		return false; // the stack is empty: leave the page
+		section_left = true; // given back once the page is gone (list_unloaded_cb)
+		return false;		 // the stack is empty: leave the page
 	}
 	// The top step is PEEKED at and redone; the stack only shortens once the
 	// result has arrived (list_nav_commit).
@@ -1423,8 +1492,12 @@ static bool fetch_started;
 static bool waiting_for_episode;
 
 // The episodes that are known: they are what the address of the one the queue
-// asks for is found from. Filled when a podcast's list arrives.
-static podcast_episode_t queued_episodes[PODCAST_MAX_HELD];
+// asks for is found from. A block of its own for each podcast's list that
+// arrives (run_feed_job), NULL once the section is left: the fetch thread then
+// finds the episode in Up Next or asks the catalogue, as it does for any
+// episode no longer in here. The pointer, the count and the reading all happen
+// under fetch_lock.
+static podcast_episode_t *queued_episodes;
 static int queued_count;
 
 static void downloading_note_async(void *user) {
@@ -1563,12 +1636,14 @@ static void *fetch_main(void *arg) {
 
 		podcast_episode_t episode;
 		bool known = false;
-		for (int i = 0; i < queued_count && !known; i++) {
+		pthread_mutex_lock(&fetch_lock);
+		for (int i = 0; queued_episodes && i < queued_count && !known; i++) {
 			if (queued_episodes[i].id == id) {
 				episode = queued_episodes[i];
 				known = true;
 			}
 		}
+		pthread_mutex_unlock(&fetch_lock);
 
 		// Up Next keeps every record it holds, address included.
 		if (!known) {
@@ -1669,13 +1744,24 @@ static void job_done_cb(void *user) {
 		page_loading = false;
 		job_result_taken();
 		refresh_notes();
+		section_release();
 		return;
 	}
 
-
-
 	if (job_plays(result_kind)) {
 		job_result_taken();
+		section_release();
+		return;
+	}
+
+	// A list that arrives after the section was left is not drawn: leaving
+	// drops the list anyway (list_back_guard), and coming back starts again
+	// from the root.
+	if (section_left) {
+		list_nav_drop();
+		page_loading = false;
+		job_result_taken();
+		section_release();
 		return;
 	}
 
@@ -1731,15 +1817,31 @@ static void feed_done_cb(void *user) {
 	// Only the latest request's: an older one is about a podcast no longer
 	// open, or an earlier step of the same list.
 	bool latest = ticket == feed_last_ticket;
-	if (latest && n >= 0) {
-		memcpy(result_episodes, queued_episodes, sizeof(result_episodes[0]) * (size_t)n);
-		feed_count = n;
-		feed_want = feed_answer_want;
-		feed_more_flag = feed_answer_full && n < PODCAST_MAX_HELD;
-	}
 	static char error[256];
-	static podcast_feed_t info;
 	snprintf(error, sizeof(error), "%s", feed_answer_error);
+	if (latest && n >= 0) {
+		// The page's own copy, exactly as long as the list.
+		podcast_episode_t *copy = n > 0 ? malloc(sizeof(*copy) * (size_t)n) : NULL;
+		if (n > 0 && !copy) {
+			n = -1;
+			snprintf(error, sizeof(error), "%s", strerror(ENOMEM));
+		} else {
+			pthread_mutex_lock(&fetch_lock);
+			if (n > queued_count) {
+				n = queued_count; // only if the worker gave up waiting and moved on
+			}
+			if (n > 0) {
+				memcpy(copy, queued_episodes, sizeof(*copy) * (size_t)n);
+			}
+			pthread_mutex_unlock(&fetch_lock);
+			free(result_episodes);
+			result_episodes = copy;
+			feed_count = n;
+			feed_want = feed_answer_want;
+			feed_more_flag = feed_answer_full && n < PODCAST_MAX_HELD;
+		}
+	}
+	static podcast_feed_t info;
 	bool has_info = feed_answer_has_info;
 	if (has_info) {
 		info = feed_answer_info;
@@ -1748,6 +1850,7 @@ static void feed_done_cb(void *user) {
 	if (latest) {
 		podcastcard_feed_loaded(ticket, n, n < 0 ? error : NULL, has_info ? &info : NULL);
 	}
+	section_release();
 }
 
 // On the worker.
@@ -1758,27 +1861,42 @@ static void run_feed_job(const job_t *job) {
 	}
 	feed_answer_error[0] = '\0';
 	feed_answer_has_info = job->feed != 0 && podcast_feed(job->id, &feed_answer_info);
-	int n = podcast_episodes(job->id, queued_episodes, want);
+	podcast_episode_t *got = calloc((size_t)want, sizeof(*got));
+	int n = -1;
+	if (got) {
+		n = podcast_episodes(job->id, got, want);
+	} else {
+		podcast_set_last_error(strerror(ENOMEM));
+	}
 	if (n < 0) {
 		snprintf(feed_answer_error, sizeof(feed_answer_error), "%s", podcast_last_error());
-		// The array may hold part of an answer: nothing in it is to be trusted.
-		queued_count = 0;
+		// The block may hold part of an answer: nothing in it is to be trusted.
+		free(got);
+		got = NULL;
 		feed_answer_full = false;
 	} else {
 		int raw = podcast_last_raw_count();
-		queued_count = n;
 		feed_answer_full = raw >= want;
 	}
+	pthread_mutex_lock(&fetch_lock);
+	free(queued_episodes);
+	queued_episodes = got;
+	queued_count = n < 0 ? 0 : n;
+	pthread_mutex_unlock(&fetch_lock);
 	feed_answer_ticket = (unsigned)job->index;
 	feed_answer_count = n;
 	feed_answer_want = want;
 	pthread_mutex_lock(&job_lock);
 	result_pending = true;
+	worker_running = false;
 	pthread_mutex_unlock(&job_lock);
 	gui_post(feed_done_cb, NULL);
 }
 
 unsigned podcastpage_feed_load(long long feed_id, int want, bool with_info) {
+	// A podcast's page in use -- reached from the player's "Show podcast" too,
+	// without the root -- keeps what it asked for.
+	section_left = false;
 	job_t job = {0};
 	job.kind = JOB_FEED;
 	job.id = feed_id;
@@ -1862,8 +1980,6 @@ static double wait_for_resume_point(const char *path, double resume, double dura
 // Up Next as it is then, and stops when Up Next is empty.
 // ---------------------------------------------------------------------------
 
-static podcastlist_entry_t *upnext_scratch; // PODCASTLIST_MAX of them, on first use
-static char upnext_paths[PODCASTLIST_MAX][512];
 static const char *upnext_path_ptr[PODCASTLIST_MAX];
 
 // The queue playing is the one Up Next built, as long as the player's queue
@@ -1899,12 +2015,13 @@ static void entry_sidecars(const podcast_episode_t *q, bool cover_now) {
 
 // On the worker: Up Next's entry `index`, moved to the top and started, from
 // where it was left. False, with result_error set, when it cannot start.
-static bool play_upnext(int index, bool stay, bool local_only) {
-	if (!upnext_scratch) {
-		upnext_scratch = malloc(sizeof(*upnext_scratch) * PODCASTLIST_MAX);
-	}
+//
+// `upnext_scratch` and `upnext_paths` are PODCASTLIST_MAX long and only live for
+// the call (play_upnext): the player's queue keeps copies of the paths.
+static bool play_upnext_with(int index, bool stay, bool local_only, podcastlist_entry_t *upnext_scratch,
+							 char (*upnext_paths)[512]) {
 	podcastlist_entry_t head;
-	if (!upnext_scratch || !podcastlists_get(PODCASTLIST_UPNEXT, index, &head)) {
+	if (!podcastlists_get(PODCASTLIST_UPNEXT, index, &head)) {
 		snprintf(result_error, sizeof(result_error), "%s", tr("podcast_that_episode_is_gone"));
 		return false;
 	}
@@ -1983,6 +2100,20 @@ static bool play_upnext(int index, bool stay, bool local_only) {
 	return true;
 }
 
+static bool play_upnext(int index, bool stay, bool local_only) {
+	podcastlist_entry_t *scratch = malloc(sizeof(*scratch) * PODCASTLIST_MAX);
+	char(*paths)[512] = malloc(sizeof(*paths) * PODCASTLIST_MAX);
+	bool ok = false;
+	if (scratch && paths) {
+		ok = play_upnext_with(index, stay, local_only, scratch, paths);
+	} else {
+		snprintf(result_error, sizeof(result_error), "%s", tr("podcast_that_episode_is_gone"));
+	}
+	free(paths);
+	free(scratch);
+	return ok;
+}
+
 static void *worker_main(void *arg) {
 	(void)arg;
 	thread_be_background("podcast worker");
@@ -2007,6 +2138,7 @@ static void *worker_main(void *arg) {
 
 		job_t job = pending;
 		have_pending = false;
+		worker_running = true;
 		pthread_mutex_unlock(&job_lock);
 
 		// A podcast's page: its own answer, which leaves the list on this page
@@ -2051,6 +2183,13 @@ static void *worker_main(void *arg) {
 		if (!job_plays(job.kind)) {
 			result_from = grow ? kept : 0;
 			result_want = want;
+		}
+
+		// Allocated by the GUI before the job was handed over (submit): none
+		// means there was no memory for it.
+		if ((job.kind == JOB_SEARCH || job.kind == JOB_TRENDING || job.kind == JOB_FOLLOWED) && !result_feeds) {
+			snprintf(result_error, sizeof(result_error), "%s", strerror(ENOMEM));
+			job.kind = JOB_NONE;
 		}
 
 		switch (job.kind) {
@@ -2107,6 +2246,7 @@ static void *worker_main(void *arg) {
 
 		pthread_mutex_lock(&job_lock);
 		result_pending = true;
+		worker_running = false;
 		pthread_mutex_unlock(&job_lock);
 		gui_post(job_done_cb, NULL);
 	}
@@ -3764,7 +3904,7 @@ static bool show_followed_now(void) {
 	pthread_mutex_lock(&job_lock);
 	bool busy = have_pending || result_pending;
 	pthread_mutex_unlock(&job_lock);
-	if (busy || inflight_valid) {
+	if (busy || inflight_valid || !feeds_ready()) {
 		return false;
 	}
 
@@ -3796,7 +3936,11 @@ static bool show_card_now(void) {
 
 	result_error[0] = '\0';
 	result_kind = JOB_CARD;
-	result_count = podcastcard_shows(card_shows, PODCASTCARD_MAX_SHOWS);
+	if (!card_shows) {
+		card_shows = calloc(PODCASTCARD_MAX_SHOWS, sizeof(*card_shows));
+	}
+	// Without room the card's list is simply empty, with the card's own notice.
+	result_count = card_shows ? podcastcard_shows(card_shows, PODCASTCARD_MAX_SHOWS) : 0;
 	snprintf(result_title, sizeof(result_title), "%s", tr("podcast_pill_card"));
 	fill_list(0);
 
@@ -4094,9 +4238,9 @@ static void states_follow(void) {
 	if (list_kind == JOB_CARD && current_list_job.kind == JOB_CARD) {
 		// The same podcasts with new counts keep their rows, their pictures
 		// and the scroll; anything else is drawn again.
-		static podcastcard_show_t fresh[PODCASTCARD_MAX_SHOWS];
-		int n = podcastcard_shows(fresh, PODCASTCARD_MAX_SHOWS);
-		bool same = n == list_count;
+		podcastcard_show_t *fresh = malloc(sizeof(*fresh) * PODCASTCARD_MAX_SHOWS);
+		int n = fresh ? podcastcard_shows(fresh, PODCASTCARD_MAX_SHOWS) : 0;
+		bool same = fresh && card_shows && n == list_count;
 		for (int i = 0; i < n && same; i++) {
 			same = strcmp(fresh[i].folder, card_shows[i].folder) == 0;
 		}
@@ -4109,6 +4253,7 @@ static void states_follow(void) {
 		} else {
 			show_card_now();
 		}
+		free(fresh);
 	}
 	refresh_listening();
 }
@@ -4622,6 +4767,61 @@ static void build_settings_page(gui_config_t *cfg) {
 // ---------------------------------------------------------------------------
 
 lv_obj_t *podcastpage_settings_screen(void) { return settings_screen; }
+
+// The section was left from its root: its lists go back to the kernel. Coming
+// back starts from the root again (refresh_page_state), and a podcast's page
+// asks for its list again (podcastcard_feed_forget), so nothing drawn from
+// these is ever looked at again.
+//
+// Only when nothing can still write into them: no job waiting, running or
+// answered and not yet taken. Otherwise the next answer to be taken
+// (job_done_cb, feed_done_cb) calls this again. A job started meanwhile by Up
+// Next going on by itself touches none of them: play_upnext has its own.
+static void section_release(void) {
+	if (!section_left) {
+		return;
+	}
+	// Back on a podcast's page while waiting, from the player's "Show podcast"
+	// (an episode list already there is not asked for again): in use again.
+	if (lv_screen_active() == podcastcard_feed_screen) {
+		section_left = false;
+		return;
+	}
+	pthread_mutex_lock(&job_lock);
+	bool busy = have_pending || worker_running || result_pending;
+	pthread_mutex_unlock(&job_lock);
+	if (busy || inflight_valid || page_loading) {
+		return;
+	}
+	section_left = false;
+	if (art_drop_timer) {
+		lv_timer_pause(art_drop_timer);
+	}
+
+	art_forget_rows(); // the pictures and the addresses, and the rows hidden
+	list_count = 0;
+	result_count = 0;
+	result_from = 0;
+	free(card_shows);
+	card_shows = NULL;
+	free(result_feeds);
+	result_feeds = NULL;
+
+	podcastcard_feed_forget();
+	free(result_episodes);
+	result_episodes = NULL;
+	feed_count = 0;
+	feed_more_flag = false;
+	pthread_mutex_lock(&fetch_lock);
+	free(queued_episodes);
+	queued_episodes = NULL;
+	queued_count = 0;
+	pthread_mutex_unlock(&fetch_lock);
+
+	// The blocks were mappings of their own and are gone already; this is for
+	// the smaller ones (the pictures' table, the thumbnails) left in the arena.
+	malloc_trim(0);
+}
 
 void podcastpage_open_followed(void) {
 	switch_screen_return_to(podcast_screen);

@@ -2035,6 +2035,15 @@ static void feed_request(int want, bool with_info) {
 	}
 }
 
+void podcastcard_feed_forget(void) {
+	page_t *p = &feed_page;
+	selection_stop(p);
+	episodes_free(p);
+	feed_loaded = false;
+	feed_loading = false; // nothing is on its way: the section waits for that
+	feed_more = false;
+}
+
 void podcastcard_feed_loaded(unsigned ticket, int count, const char *error, const podcast_feed_t *info) {
 	if (ticket != feed_ticket) {
 		return; // an answer about another podcast, or an older step

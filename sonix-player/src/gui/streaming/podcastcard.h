@@ -63,6 +63,10 @@ void podcastcard_open_feed(const podcast_feed_t *feed);
 // reason. `info` is the podcast's own record when it was asked for, else NULL.
 void podcastcard_feed_loaded(unsigned ticket, int count, const char *error, const podcast_feed_t *info);
 
+// The list podcastpage_feed_episode() served is gone (the section was left):
+// the podcast's page asks for it again the next time it opens.
+void podcastcard_feed_forget(void);
+
 // How many episodes the card holds for the podcast of this title: the folder a
 // download from the catalogue goes into. 0 when there is none.
 int podcastcard_count_for_title(const char *title);
