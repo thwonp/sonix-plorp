@@ -26,9 +26,9 @@
 //     bluealsa:DEV=<mac>,PROFILE=a2dp   opened for capture
 //
 // and the loop below reads decoded frames out of it and hands them to
-// audio_external_write(), the same door the USB DAC mode and the AirPlay
-// receiver come through. One PCM takes one writer, so local playback is stopped
-// first: in this mode the player is not playing anything of its own.
+// audio_external_write(), the same door the USB DAC mode comes through. One PCM
+// takes one writer, so local playback is stopped first: in this mode the player
+// is not playing anything of its own.
 
 typedef struct {
 	bool active;	// the mode is on and the capture thread is running

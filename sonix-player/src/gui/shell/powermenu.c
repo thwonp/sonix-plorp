@@ -19,7 +19,6 @@
 #include "src/system/device/system.h"
 #include "src/system/streaming/msrvcache.h"
 #include "src/system/streaming/podcastcache.h"
-#include "src/system/remote/dlna.h"
 
 // ---------------------------------------------------------------------------
 // The power menu, iOS-style: two slide-to-confirm pills over a near-opaque
@@ -105,7 +104,6 @@ static void do_reboot(void) {
 	clock_shutdown();
 	msrvcache_clear_on_exit();
 	podcastcache_clear_on_exit();
-	dlna_clear_on_exit();
 	power_screen_off(); // same instant-feedback trick as the shutdown
 	storage_release_for_shutdown();
 	sync();

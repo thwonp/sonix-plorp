@@ -281,8 +281,8 @@ assets/R1/
 │   ├── dbus-1/                      sonix-player.conf, the D-Bus policy that lets the player talk to the Bluetooth stack
 │   └── ssl/                         cert.pem, the certificate list for HTTPS
 ├── usr/
-│   ├── bin/                         bluealsa, ntfs-3g, thttpd, wlbt-wifi, the launcher script and the Wi-Fi and AirPlay scripts
-│   ├── lib/                         the bluealsa ALSA plugin, and OpenSSL, libupnp, libsndfile and fdk-aac (see "System libraries" below)
+│   ├── bin/                         bluealsa, ntfs-3g, thttpd, wlbt-wifi, the launcher script and the Wi-Fi scripts
+│   ├── lib/                         the bluealsa ALSA plugin, and OpenSSL, libsndfile and fdk-aac (see "System libraries" below)
 │   └── resource/
 │       └── sonix/
 │           ├── language/            English.ini
@@ -342,7 +342,7 @@ It runs through without asking anything, once for each model:
    `usr/bin/sonix_launch` and has the launcher script exec it (skipped with a warning
    if it is not there). Before the copy, a library in `assets/<model>/usr/lib`
    takes the place of the stock one: the stock versioned file it replaces goes
-   (`libupnp.so.6.3.4` for `libupnp.so.6`, and so on), the symlinks to it are
+   (`libsndfile.so.1.0.28` for `libsndfile.so.1`, and so on), the symlinks to it are
    pointed at the new file, and the stock `libntfs-3g` goes, which the new
    `ntfs-3g` has linked in. The stock Wi-Fi driver (`cywdhd`) goes too, once
    `brcmfmac` and `bcm_wlbt_power` are there to replace it
@@ -387,15 +387,14 @@ programs the stock firmware has:
 | | stock | assets |
 |---|---|---|
 | `libssl.so.1.1`, `libcrypto.so.1.1` | OpenSSL 1.1.1f | 1.1.1w |
-| `libupnp.so.6`, `libixml.so.2`, `libthreadutil.so.6` | pupnp 1.6.21 | 1.6.25 |
 | `libsndfile.so.1` | 1.0.28 | 1.2.2 |
 | `libfdk-aac.so.2` | 2.0.1 | 2.0.3 |
 | `ntfs-3g` | 2015.3.14 | 2022.10.3, with libntfs-3g linked in |
 | `thttpd` | 2.27 | 2.29 |
 
 The sonames, paths and build options are the stock ones, so the stock
-programs that use them (`wpa_supplicant`, `ntpd`, `curl`, `adbd`, `dmrd`,
-`shairport`, `bluealsa`) load them unchanged. They are built by
+programs that use them (`wpa_supplicant`, `ntpd`, `curl`, `adbd`,
+`bluealsa`) load them unchanged. They are built by
 `tools/system-libs/build.sh` from the upstream sources, against the device's
 own glibc 2.22 taken from a stock rootfs, and checked with
 `tools/system-libs/abicheck.py`:
@@ -516,7 +515,7 @@ sonix-player/
 │   │   │   ├── shell/               28 files: theme, screen switcher, status bar, control centre,
 │   │   │   │                        keyboard, popups, toasts, settings rows, first start, icons.c
 │   │   │   ├── streaming/           Jellyfin/Plex and podcast pages, OPML import
-│   │   │   └── wireless/            Wi-Fi, file transfer, AirPlay, DLNA, SonixLink
+│   │   │   └── wireless/            Wi-Fi, file transfer, SonixLink, Tailscale
 │   │   │
 │   │   ├── system/                  
 │   │   │   ├── audio/               ALSA, volume, filter chain, USB audio, headset
@@ -534,7 +533,7 @@ sonix-player/
 │   │   │   │                        LRCLIB, play counts
 │   │   │   ├── net/                 HTTP, TLS, mDNS, transfer page
 │   │   │   ├── playback/            queue, play history, device state, audiobooks, sleep timers
-│   │   │   ├── remote/              AirPlay, DLNA, SonixLink
+│   │   │   ├── remote/              SonixLink
 │   │   │   └── streaming/           Jellyfin/Plex and podcast clients, downloads, OPML, caches
 
 │   │   │

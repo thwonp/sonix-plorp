@@ -202,29 +202,15 @@ bool audio_output_is_bluetooth(void);
 // ---------------------------------------------------------------------------
 // Playing audio the player did not decode
 //
-// AirPlay: shairport has no ALSA backend at all -- its `-o ot` output is a unix
-// socket client -- so it decodes ALAC and hands over raw frames for the player
-// to put out, which is exactly what the stock firmware does with them.
+// The Bluetooth receiver, the emulator, Flappy Bird and the metronome hand over
+// raw frames for the player to put out.
 //
 // Stop local playback before calling begin(): one PCM takes one writer.
 // Frames are interleaved in the format `bits` asked for, and `count` is frames,
-// not bytes -- AirPlay hands over 32-bit stereo, so a frame is eight bytes.
+// not bytes -- 32-bit stereo is eight bytes a frame.
 // ---------------------------------------------------------------------------
 
-// Told when local playback wants the output an external source is holding, so
-// that source can hand it back. Returns true when the device is free or about
-// to be; false means the external source is still using it and the open will
-// fail.
-//
-// It exists because "holding the device" and "playing" are not the same thing
-// for the AirPlay receiver: shairport keeps its socket for as long as the
-// receiver is switched on, so nothing on that side notices that the phone has
-// finished. Registered by airplay.c; nothing else has the problem (the
-// emulator holds the output only while its own screen is up).
-void audio_set_external_release_cb(bool (*cb)(void));
-
-// The same request, for a source that polls rather than registers: true once
-// local playback, or another external source, has asked for the output since
+// True once local playback, or another external source, has asked for the output since
 // this one began. The metronome checks it between writes and gives the output
 // back.
 bool audio_external_wanted(void);

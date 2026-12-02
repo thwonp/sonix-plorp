@@ -15,7 +15,6 @@
 #include "src/gui/nowplaying/player.h"
 #include "src/gui/shell/quickpanel.h"
 #include "src/gui/shell/theme.h"
-#include "src/system/remote/airplay.h"
 #include "src/system/audio/alsa-controls.h"
 #include "src/system/audio/audio.h"
 #include "src/system/audio/usbaudio.h"
@@ -546,24 +545,6 @@ void topbar_refresh_playback(void) {
 
 static void refresh_play_icon(const device_state_t *state) {
 	if (!play_icon) {
-		return;
-	}
-
-	// The AirPlay glyph replaces play/pause rather than sitting beside it. Only
-	// one thing comes out of the DAC, so showing both would claim two, and the
-	// play triangle would be wrong anyway: the local track is stopped while the
-	// phone is the one playing.
-	//
-	// The swap happens only while audio is actually arriving, not as soon as the
-	// receiver is switched on: AirPlay stays enabled on its own (see
-	// quickpanel.c), so enabled and playing are different states and the bar has
-	// to report the second.
-	airplay_state_t ap;
-	airplay_get_state(&ap);
-	if (ap.playing) {
-		lv_image_set_src(play_icon, &icon_airplay_status);
-		lv_obj_remove_local_style_prop(play_icon, LV_STYLE_IMAGE_RECOLOR, 0);
-		lv_obj_set_hidden(play_icon, false);
 		return;
 	}
 

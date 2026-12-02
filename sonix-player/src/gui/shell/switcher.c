@@ -529,12 +529,12 @@ static void load_screen(lv_obj_t *target_screen) {
 	lv_screen_load(target_screen);
 }
 
-// Pages that have something to say before they will let go of the chevron.
-// Both of the current ones are a page that is also the switch for a service --
-// the Wi-Fi transfer and AirPlay -- and both ask before taking it down.
+// Pages that have something to say before they will let go of the chevron:
+// a page with its own stack to walk back through, or one that is also the
+// switch for a service and asks before taking it down.
 //
 // A table rather than a single slot: with one slot, whichever page was built
-// last would silently take the guard away from the other, and the symptom is a
+// last would silently take the guard away from the others, and the symptom is a
 // page that quietly stops asking.
 //
 // The table has to stay comfortably larger than the number of pages that

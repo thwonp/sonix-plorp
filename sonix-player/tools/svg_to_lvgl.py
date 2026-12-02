@@ -73,7 +73,6 @@ ICONS = [
     ("pause-status.svg", "pause_status", 26),
     # The same place when a phone is playing rather than the player. It
     # replaces play/pause instead of joining them, and shares their size.
-    ("airplay-status.svg", "airplay_status", 26),
     ("sonixlink-status.svg", "sonixlink_status", 26),
     # Detect changes, beside play/pause: looking over the card, then done.
     ("database-search.svg", "library_checking", 26),
@@ -87,10 +86,6 @@ ICONS = [
     ("skip-back.svg", "skip_back_large", 42),
     ("skip-forward.svg", "skip_forward_large", 42),
     ("music-note.svg", "music_note", 128),
-    # Placeholders that swap in for the music note in the same box: an AirPlay
-    # sender and a DLNA renderer are not tracks.
-    ("airplay-page-icon.svg", "airplay_page", 128),
-    ("dlna-page-icon.svg", "dlna_page", 128),
     # Status bar. The charging shell and its bolt are separate bitmaps so the
     # bolt can be yellow while the shell stays white.
     ("battery.svg", "battery", 38),
@@ -191,14 +186,10 @@ ICONS = [
     ("fade-track.svg", "fade_track", 46),
     ("low-gain.svg", "low_gain", 46),
     ("high-gain.svg", "high_gain", 46),
-    # AirPlay and SonixLink carry the same drawing as their status bar glyph at
-    # circle size: the toggle and the symbol it raises must read as one thing.
-    ("airplay-status.svg", "airplay_quick", 46),
     ("peq.svg", "peq_quick", 46),
+    # SonixLink carries the same drawing as its status bar glyph at circle
+    # size: the toggle and the symbol it raises must read as one thing.
     ("sonixlink-status.svg", "sonixlink_quick", 46),
-    # DLNA's menu tile is a coloured square, so the circle carries the line
-    # drawing of the logo instead.
-    ("dlna-quick.svg", "dlna_quick", 46),
     # Wi-Fi transfer: a folder with the two arrows of a sync, since the tile's
     # own drawing is a coloured square.
     ("wifi-transfer-quick.svg", "wifi_transfer_quick", 46),
@@ -410,10 +401,8 @@ COLOR_ICONS = [
     # The Wireless section's own grid.
     ("wifi-settings.png", "menu_wifi_settings", SECTION_ICON_SIZE),
     ("bluetooth.png", "menu_bluetooth", SECTION_ICON_SIZE),
-    ("airplay.png", "menu_airplay", SECTION_ICON_SIZE),
     ("wifi-transfer.png", "menu_wifi_transfer", SECTION_ICON_SIZE),
     ("sonixlink.png", "menu_sonixlink", SECTION_ICON_SIZE),
-    ("dlna.png", "menu_dlna", SECTION_ICON_SIZE),
     ("tailscale.png", "menu_tailscale", SECTION_ICON_SIZE),
     # The Streaming section's own grid.
     ("podcast.png", "menu_podcast", SECTION_ICON_SIZE),

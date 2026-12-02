@@ -6,8 +6,7 @@
 #include "lvgl/lvgl.h"
 
 // The Wireless section: the same tiled page the main menu and Music use. Wi-Fi,
-// Bluetooth, AirPlay, Wi-Fi transfer, DLNA and SonixLink each open their own
-// page.
+// Bluetooth, Wi-Fi transfer, SonixLink and Tailscale each open their own page.
 
 extern lv_obj_t *wireless_screen;
 

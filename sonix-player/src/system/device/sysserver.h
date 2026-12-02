@@ -57,35 +57,6 @@ bool sysserver_reply_ok(const char *reply);
 // seconds and a pairing can take thirty.
 int sysserver_request_timeout(const char *command, char *reply, size_t reply_size, int timeout_ms);
 
-// ---------------------------------------------------------------------------
-// Text of the user's, on its way into the daemon's shell
-//
-// sys_server pastes its arguments into a command line and runs it through
-// system(), so anything a user typed reaches a shell. Read out of the daemon's
-// own format strings:
-//
-//     dmrd  -f "%s" &                        the DLNA name, inside real quotes
-//     /usr/bin/shairport_on.sh <name>        the AirPlay name, bare
-//     wpa_cli -i %s set_network %s ssid \"%s\"   a network name, inside quotes
-//                                                that are LITERAL, not quoting
-//
-// The third one truncates a network called "carrier pigeon #6298" to "carrier
-// pigeon": the backslashes make those quotes ordinary characters, the # follows
-// a space, and a shell reads that as the start of a comment.
-//
-// The two below repair a string so the shell hands it on whole, each for the
-// place it goes: inside real double quotes only four characters are still read
-// by the shell, while a bare argument is at the mercy of all of them. What
-// cannot be carried becomes '_', and the return says whether anything had to
-// be, so the caller can put it in the log.
-//
-// Repair suits a name, which is a label and survives losing a character. It
-// does NOT suit text that has to match something exactly -- a network name
-// with a '_' in place of a '#' is a different network -- and wifi.c refuses
-// such a request instead of repairing it.
-bool sysserver_safe_quoted(const char *text, char *out, size_t out_size);
-bool sysserver_safe_bare(const char *text, char *out, size_t out_size);
-
 // Asks sys_server to mount `device` (e.g. "/dev/mmcblk0p1") on `mount_point`
 // (e.g. "/mnt/sd_0"). Returns 0 on success.
 int sysserver_mount(const char *device, const char *mount_point);

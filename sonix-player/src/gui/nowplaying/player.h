@@ -30,7 +30,7 @@ void player_lyrics_reload(const char *path);
 
 // The "4/12" under the progress bar: the place in the queue as the screen shows
 // it (the deal's order under shuffle) and the length. False, with both zero,
-// where the screen shows nothing -- one track, a book, DLNA, a stream.
+// where the screen shows nothing -- one track, a book.
 bool player_queue_position(int *position, int *count);
 
 // ---------------------------------------------------------------------------

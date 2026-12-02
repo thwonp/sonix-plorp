@@ -133,6 +133,10 @@ STOCK_UI_DIRS=(usr/resource/litegui usr/resource/layout usr/resource/str usr/res
 #                                player reads bt_name and hostname, which stay
 #   bsa_server, bt_enable_bsa.sh Broadcom's BSA Bluetooth stack; the player
 #                                uses bluetoothd and bluealsa
+#   shairport, shairport_on.sh,  the AirPlay and DLNA receivers, and pupnp,
+#   shairport_off.sh, dmrd,      which only dmrd links; the player has neither
+#   libupnp, libixml,
+#   libthreadutil
 #   usr/lib/...                  the stock player's codecs and libraries,
 #                                linked by nothing that is left (libpcrecpp,
 #                                PCRE's C++ wrapper, needs libstdc++ and goes
@@ -156,6 +160,8 @@ STOCK_UNUSED=(
 	usr/resource/config.json usr/resource/audio_back.conf
 	usr/resource/dac_out_more_than_384k_fail usr/resource/bt_more_than_192k_fail
 	usr/bin/bsa_server usr/bin/bt_enable_bsa.sh
+	usr/bin/shairport usr/bin/shairport_on.sh usr/bin/shairport_off.sh usr/bin/dmrd
+	'usr/lib/libupnp.so*' 'usr/lib/libixml.so*' 'usr/lib/libthreadutil.so*'
 	'usr/lib/libstdc++.so*' 'usr/lib/libcurl.so*'
 	usr/lib/libwma.so usr/lib/libaac.so usr/lib/libmp3.so usr/lib/libopus.so
 	usr/lib/libvorbis.so usr/lib/libdsd2pcm.so usr/lib/libqrencode.so
@@ -710,7 +716,7 @@ build_one() {
 	( cd "$ASSETS_DIR/$MODEL_DIR" && find . ! -type l -print0 ) | ( cd "$SQUASH_DIR" && xargs -0 chmod go+rX )
 	say "    everything the assets added is readable by all"
 
-	for rel in "$NEW_LAUNCHER" "$INIT_SCRIPT" usr/bin/bluealsa usr/bin/shairport_on.sh etc/init.d/S80_bt_init; do
+	for rel in "$NEW_LAUNCHER" "$INIT_SCRIPT" usr/bin/bluealsa etc/init.d/S80_bt_init; do
 		if [ -f "$SQUASH_DIR/$rel" ]; then
 			chmod 755 "$SQUASH_DIR/$rel"
 			say "    $rel is 755"

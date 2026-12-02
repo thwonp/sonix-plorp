@@ -197,7 +197,7 @@ void change_volume_percent(int delta);
 
 // The volume limit: a ceiling for each of the two sockets and for USB-C, which
 // the level cannot be raised past while the limit is on, by any route -- the
-// keys, the slider, the app, a phone over DLNA. Lowering a ceiling under the
+// keys, the slider, the app. Lowering a ceiling under the
 // level an output was left at brings that level down to it, at once if it is
 // the output in use. Bluetooth is not limited: the headphones out there keep a
 // volume of their own. Line out is a fixed level switched on on purpose, and

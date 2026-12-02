@@ -11,10 +11,8 @@
 // That is what a browser asks when someone types the name, and it is all this
 // needs to do.
 //
-// Why it is here at all: the firmware has no mDNS responder. There is one
-// statically linked inside /usr/bin/shairport (tinysvcmdns, for the _raop._tcp
-// advertisement AirPlay needs) but nothing that can be told to publish another
-// name, and no avahi anywhere.
+// Why it is here at all: the firmware has no mDNS responder that can be told to
+// publish a name, and no avahi anywhere.
 //
 // What resolves .local names, and what does not:
 //

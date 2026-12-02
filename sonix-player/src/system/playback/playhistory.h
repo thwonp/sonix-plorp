@@ -6,10 +6,9 @@
 // The history of what the queue has played, as the queue page shows it.
 //
 // A track goes into it when it is left: played to the end, skipped forwards or
-// backwards, replaced by another track or by a station, or run out at the end
-// of the queue. Every time, so a track heard twice is there twice. Audiobooks,
-// podcast episodes and what a phone sends over DLNA are not tracks of the queue
-// in this sense and are kept out.
+// backwards, replaced by another track, or run out at the end of the queue.
+// Every time, so a track heard twice is there twice. Audiobooks and podcast
+// episodes are not tracks of the queue in this sense and are kept out.
 //
 // The entries are written to the library (library_history_add) the moment the
 // track is left; nothing is held back in here but the track loaded now. Safe to

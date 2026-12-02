@@ -42,7 +42,6 @@
 #include "src/system/audio/eq.h"
 #include "src/system/audio/headset.h"
 #include "src/system/input/keymap.h"
-#include "src/system/remote/dlna.h"
 #include "src/system/gearboy/gbdb.h"
 #include "src/system/gearboy/gearboy.h"
 #include "src/system/remote/sonixlink.h"
@@ -2171,8 +2170,6 @@ int main(int argc, char **argv) {
 	podcastsubs_set_root(card_root && card_root[0] ? card_root : gui_cfg.sd_root_path);
 	podcaststate_set_root(card_root && card_root[0] ? card_root : gui_cfg.sd_root_path);
 	podcastlists_set_root(card_root && card_root[0] ? card_root : gui_cfg.sd_root_path);
-	// And where a track arriving over DLNA lands: same card, same reason.
-	dlna_set_root(card_root && card_root[0] ? card_root : gui_cfg.sd_root_path);
 	// Audiobookshelf downloads go where the audiobook scan reads, which is
 	// gui_cfg.sd_root_path (the simulator's music folder on the host).
 	abs_set_root(gui_cfg.sd_root_path);

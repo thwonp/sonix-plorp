@@ -275,10 +275,10 @@ static session_t capture_session(const char *mac, const char *name, bool may_gue
 		return SESSION_NO_PCM;
 	}
 
-	// The output, and the same widening the AirPlay receiver needs: this DAC
-	// takes 32-bit words, so 16-bit frames are left-justified into the top half
-	// of one rather than handed over as they came. Asked in that order because
-	// 32 is the path the hardware is known to take.
+	// The output, widened: this DAC takes 32-bit words, so 16-bit frames are
+	// left-justified into the top half of one rather than handed over as they
+	// came. Asked in that order because 32 is the path the hardware is known to
+	// take.
 	bool widen = false;
 	bool opened = false;
 	int buffer_ms = output_ms();

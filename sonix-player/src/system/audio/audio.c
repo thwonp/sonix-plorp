@@ -1152,34 +1152,22 @@ static snd_pcm_t *gapless_take(int channels, int rate, int bits, snd_pcm_uframes
 // retry loop is about to find busy anyway, so a stale read costs at worst one
 // request that was not needed, or one that arrives a moment late.
 static snd_pcm_t *external_pcm;
-static bool (*external_release_cb)(void);
 // Set when anything else asks for the output while an external source holds
-// it, for a source with no callback to be told through (audio_external_wanted).
+// it (audio_external_wanted).
 static volatile bool external_wanted;
 // The holder gives way to anyone who asks (audio_external_begin_yielding).
 static bool external_yielding;
 
-void audio_set_external_release_cb(bool (*cb)(void)) { external_release_cb = cb; }
-
-// Asks whoever holds the output for it back, if anyone does.
-//
-// The AirPlay receiver holds the PCM for as long as it is switched on -- it
-// cannot tell that the phone has finished, because shairport keeps its socket
-// open for its whole life. Without this, a local track or a streamed one would
-// meet a busy device, retry for two seconds and give up.
-//
-// The request does not block: the hand-back happens on the AirPlay thread
-// within its poll, and the retry loop in open_pcm_device() is already built to
-// wait out a device that is busy for a moment.
+// Asks whoever holds the output for it back, if anyone does. The request does
+// not block: the holder sees audio_external_wanted() within its own loop, and
+// the retry loop in open_pcm_device() is already built to wait out a device
+// that is busy for a moment.
 //
 // Never fires on the external path itself: audio_external_begin_latency() only
 // reaches open_pcm_device() with external_pcm still NULL.
 static void release_external_output(void) {
 	if (external_pcm) {
 		external_wanted = true;
-	}
-	if (external_pcm && external_release_cb) {
-		external_release_cb();
 	}
 }
 
@@ -4555,11 +4543,8 @@ void audio_get_output_device(char *out, size_t out_size) {
 // ---------------------------------------------------------------------------
 // Somebody else's audio
 //
-// AirPlay is the case this exists for. shairport does not open a PCM -- it has
-// no ALSA backend at all, its `-o ot` backend is a unix-socket client -- so it
-// decodes ALAC and hands the player raw 44100/16/stereo frames to play. The
-// stock firmware does exactly the same thing, feeding them into the same output
-// chain local playback uses.
+// The Bluetooth receiver, the emulator and the rest hand the player raw frames
+// to play, fed into the same output chain local playback uses.
 //
 // This is deliberately NOT part of the playback thread: that thread's whole
 // shape is "open a file, decode it, write it", and there is no file here. It is
@@ -4586,8 +4571,8 @@ static pthread_mutex_t external_lock = PTHREAD_MUTEX_INITIALIZER;
 //   the ALSA device name, which is what sends it to a USB-C DAC rather than
 //   to the internal one.
 //
-// Without watching both, plugging anything in while a Bluetooth receiver,
-// AirPlay or the emulator is running leaves the stream coming out of whatever
+// Without watching both, plugging anything in while a Bluetooth receiver or the
+// emulator is running leaves the stream coming out of whatever
 // was in use when it started, and the socket the headphones are actually in
 // silent.
 static int external_rate;
@@ -4700,12 +4685,11 @@ bool audio_external_begin_latency(int sample_rate, int channels, int bits, int b
 }
 
 bool audio_external_begin_yielding(int sample_rate, int channels, int bits, int buffer_ms) {
-	// Never shares: a PCM some other source holds is asked back first (the
-	// AirPlay receiver keeps one while it is merely switched on), and if it
-	// does not come back the answer is no.
+	// Never shares: a PCM some other source holds is asked back first, and if
+	// it does not come back the answer is no.
 	//
-	// Asked without external_lock held, as local playback asks: the AirPlay
-	// side takes its own locks to hand the PCM back.
+	// Asked without external_lock held, as local playback asks: the holder
+	// takes its own locks to hand the PCM back.
 	pthread_mutex_lock(&external_lock);
 	bool held = external_pcm != NULL;
 	pthread_mutex_unlock(&external_lock);

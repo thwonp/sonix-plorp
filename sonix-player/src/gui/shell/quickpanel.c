@@ -3,7 +3,6 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "src/gui/wireless/airplay.h"
 #include "src/gui/bluetooth/btsettings.h"
 #include "src/gui/shell/confirm.h"
 #include "src/gui/fonts/fonts.h"
@@ -15,7 +14,6 @@
 #include "src/gui/nowplaying/player.h"
 #include "src/gui/shell/scrolltext.h"
 #include "src/gui/streaming/podcastpage.h"
-#include "src/gui/wireless/dlna.h"
 #include "src/gui/wireless/sonixlink.h"
 #include "src/gui/wireless/wifitransfer.h"
 #include "src/gui/shell/theme.h"
@@ -30,7 +28,6 @@
 #include "src/gui/shell/switcher.h"
 #include "src/gui/shell/topbar.h"
 #include "src/gui/wireless/wifisettings.h"
-#include "src/system/remote/airplay.h"
 #include "src/system/audio/alsa-controls.h"
 #include "src/system/audio/audio.h"
 #include "src/system/bluetooth/bluetooth.h"
@@ -43,7 +40,6 @@
 #include "src/system/playback/sleeptimer.h"
 #include "src/system/device/power.h"
 #include "src/system/streaming/msrvsync.h"
-#include "src/system/remote/dlna.h"
 #include "src/system/remote/sonixlink.h"
 #include "src/system/net/wifi.h"
 
@@ -84,11 +80,9 @@ static lv_obj_t *brightness_slider;
 static lv_obj_t *mseb_btn, *eq_btn;
 static lv_obj_t *wifi_btn, *bt_btn;
 static lv_obj_t *fade_btn, *gain_btn;
-static lv_obj_t *airplay_btn;
 static lv_obj_t *lineout_btn;
 static lv_obj_t *sonixlink_btn;
 static lv_obj_t *peq_btn;
-static lv_obj_t *dlna_btn;
 static lv_obj_t *sleep_music_btn;
 static lv_obj_t *sleep_audiobook_btn;
 static lv_obj_t *sleep_podcast_btn;
@@ -114,7 +108,6 @@ static lv_obj_t *gapless_btn;
 static const char *const button_key[QP_BTN_COUNT] = {
 	[QP_BTN_WIFI] = "wifi",
 	[QP_BTN_BLUETOOTH] = "bluetooth",
-	[QP_BTN_AIRPLAY] = "airplay",
 	[QP_BTN_MSEB] = "mseb",
 	[QP_BTN_EQ] = "eq",
 	[QP_BTN_FADE] = "fade",
@@ -122,7 +115,6 @@ static const char *const button_key[QP_BTN_COUNT] = {
 	[QP_BTN_LINEOUT] = "lineout",
 	[QP_BTN_SONIXLINK] = "sonixlink",
 	[QP_BTN_PEQ] = "peq",
-	[QP_BTN_DLNA] = "dlna",
 	[QP_BTN_SLEEP_MUSIC] = "sleep_music",
 	[QP_BTN_SLEEP_AUDIOBOOK] = "sleep_audiobook",
 	[QP_BTN_SLEEP_PODCAST] = "sleep_podcast",
@@ -133,7 +125,6 @@ static const char *const button_key[QP_BTN_COUNT] = {
 static const char *const button_tag[QP_BTN_COUNT] = {
 	[QP_BTN_WIFI] = "wi_fi",
 	[QP_BTN_BLUETOOTH] = "bluetooth",
-	[QP_BTN_AIRPLAY] = "airplay",
 	[QP_BTN_MSEB] = "mseb",
 	[QP_BTN_EQ] = "equaliser",
 	[QP_BTN_FADE] = "fade",
@@ -141,7 +132,6 @@ static const char *const button_tag[QP_BTN_COUNT] = {
 	[QP_BTN_LINEOUT] = "quickpanel_line_out",
 	[QP_BTN_SONIXLINK] = "sonixlink",
 	[QP_BTN_PEQ] = "peq",
-	[QP_BTN_DLNA] = "dlna",
 	[QP_BTN_SLEEP_MUSIC] = "quickpanel_sleep_music",
 	[QP_BTN_SLEEP_AUDIOBOOK] = "quickpanel_sleep_audiobook",
 	[QP_BTN_SLEEP_PODCAST] = "quickpanel_sleep_podcast",
@@ -951,12 +941,12 @@ static void order_load(void) {
 			continue;
 		}
 		// Crossfade, which the migration below is taking out on purpose, and the
-		// buttons that arrive into a panel already holding eight: DLNA, the three
-		// sleep timers, Wi-Fi transfer and gapless. Appending them would change a
+		// buttons that arrive into a panel already holding eight: the three sleep
+		// timers, Wi-Fi transfer and gapless. Appending them would change a
 		// panel nobody asked to change, so they wait among the unused ones, where
 		// the settings page shows them.
-		bool waits = i == QP_BTN_DLNA || i == QP_BTN_SLEEP_MUSIC || i == QP_BTN_SLEEP_AUDIOBOOK ||
-					 i == QP_BTN_SLEEP_PODCAST || i == QP_BTN_WIFI_TRANSFER || i == QP_BTN_GAPLESS;
+		bool waits = i == QP_BTN_SLEEP_MUSIC || i == QP_BTN_SLEEP_AUDIOBOOK || i == QP_BTN_SLEEP_PODCAST ||
+					 i == QP_BTN_WIFI_TRANSFER || i == QP_BTN_GAPLESS;
 		if ((saved_version < 2 && i == QP_BTN_FADE) || waits) {
 			hidden[hidden_n++] = (uint8_t)i;
 		} else {
@@ -1047,8 +1037,6 @@ static lv_obj_t *button_widget(quickpanel_button_t which) {
 		return wifi_btn;
 	case QP_BTN_BLUETOOTH:
 		return bt_btn;
-	case QP_BTN_AIRPLAY:
-		return airplay_btn;
 	case QP_BTN_MSEB:
 		return mseb_btn;
 	case QP_BTN_EQ:
@@ -1063,8 +1051,6 @@ static lv_obj_t *button_widget(quickpanel_button_t which) {
 		return sonixlink_btn;
 	case QP_BTN_PEQ:
 		return peq_btn;
-	case QP_BTN_DLNA:
-		return dlna_btn;
 	case QP_BTN_SLEEP_MUSIC:
 		return sleep_music_btn;
 	case QP_BTN_SLEEP_AUDIOBOOK:
@@ -1261,8 +1247,6 @@ const lv_image_dsc_t *quickpanel_button_icon(quickpanel_button_t button) {
 		return &icon_wifi;
 	case QP_BTN_BLUETOOTH:
 		return &icon_bluetooth;
-	case QP_BTN_AIRPLAY:
-		return &icon_airplay_quick;
 	case QP_BTN_MSEB:
 		return &icon_mseb;
 	case QP_BTN_EQ:
@@ -1277,8 +1261,6 @@ const lv_image_dsc_t *quickpanel_button_icon(quickpanel_button_t button) {
 		return &icon_sonixlink_quick;
 	case QP_BTN_PEQ:
 		return &icon_peq_quick;
-	case QP_BTN_DLNA:
-		return &icon_dlna_quick;
 	case QP_BTN_SLEEP_MUSIC:
 		return &icon_sleep_music_quick;
 	case QP_BTN_SLEEP_AUDIOBOOK:
@@ -1368,9 +1350,7 @@ static void refresh_audio_buttons(void) {
 	circle_button_set_on(wifi_btn, wifi_get_enabled());
 	circle_button_set_on(bt_btn, bluetooth_get_enabled());
 	circle_button_set_on(fade_btn, musicsettings_fade_enabled());
-	circle_button_set_on(airplay_btn, airplay_get_enabled());
 	circle_button_set_on(sonixlink_btn, sonixlink_get_enabled());
-	circle_button_set_on(dlna_btn, dlna_get_enabled());
 	circle_button_set_on(peq_btn, peq_get_enabled());
 	circle_button_set_on(sleep_music_btn, sleep_timer_armed(SLEEPTIMER_MUSIC));
 	circle_button_set_on(sleep_audiobook_btn, sleep_timer_armed(SLEEPTIMER_AUDIOBOOK));
@@ -1514,36 +1494,6 @@ static bool network_needed(const char *why) {
 	return true;
 }
 
-// The AirPlay circle switches the receiver on: from then on the player is
-// merely discoverable by phones. It does not stop playback, prompt, or open
-// anything. Local music stops only when a phone actually starts sending audio,
-// and it is the receiving thread that stops it (play_worker in
-// system/airplay.c), not this tap. Reachable is not the same as in use, and
-// this matches the Wi-Fi and Bluetooth circles beside it, which also switch on
-// without switching anything off.
-static void airplay_clicked_cb(lv_event_t *e) {
-	(void)e;
-	if (long_press_consumed) {
-		long_press_consumed = false;
-		return;
-	}
-
-	bool want = !airplay_get_enabled();
-
-	if (want) {
-		if (!airplay_available()) {
-			gui_notify_popup("airplay_unavailable");
-			return;
-		}
-		if (network_needed("quickpanel_airplay_only_works_over_wi_fi")) {
-			return;
-		}
-	}
-
-	airplay_set_enabled(want);
-	toggled();
-}
-
 // Bit-perfect holds the effects off (musicsettings.c) and their buttons are
 // disabled: a click that still reaches one changes nothing and says why.
 static bool held_by_bit_perfect(void) {
@@ -1594,9 +1544,9 @@ static void fade_clicked_cb(lv_event_t *e) {
 }
 
 // SonixLink, same contract as the radios: a tap switches the server on or off,
-// a hold opens its page, which is where the address and the port are. And the
-// same gate as AirPlay beside it -- a server with no network to listen on is a
-// lit circle that means nothing.
+// a hold opens its page, which is where the address and the port are. A server
+// with no network to listen on is a lit circle that means nothing, so it needs
+// one.
 static void sonixlink_clicked_cb(lv_event_t *e) {
 	(void)e;
 	if (long_press_consumed) {
@@ -1677,31 +1627,6 @@ static void sleep_page_cb(lv_event_t *e) {
 					   : kind == SLEEPTIMER_AUDIOBOOK ? audiobooksettings_screen
 													  : podcastpage_settings_screen();
 	open_page(screen);
-}
-
-// DLNA, the third of the same family: a phone pushes music at the player over
-// the network, so without one there is nothing to push it from.
-static void dlna_clicked_cb(lv_event_t *e) {
-	(void)e;
-	if (long_press_consumed) {
-		long_press_consumed = false;
-		return;
-	}
-
-	bool want = !dlna_get_enabled();
-
-	if (want) {
-		if (!dlna_available()) {
-			gui_notify_popup("dlna_unavailable");
-			return;
-		}
-		if (network_needed("quickpanel_dlna_only_works_over_wi_fi")) {
-			return;
-		}
-	}
-
-	dlna_set_enabled(want);
-	toggled();
 }
 
 // Wi-Fi transfer. The server lives only as long as its page is open (see
@@ -1963,14 +1888,6 @@ void quickpanel_init(gui_config_t *cfg) {
 	lv_obj_add_event_cb(bt_btn, bt_clicked_cb, LV_EVENT_CLICKED, NULL);
 	lv_obj_add_event_cb(bt_btn, open_page_cb, LV_EVENT_LONG_PRESSED, btsettings_screen);
 
-	// AirPlay sits beside the other two radios because it is a switch to reach
-	// while doing something else, not a page to enter. Same contract as Wi-Fi and
-	// Bluetooth: tap switches it, long press opens the page, which remains where
-	// the incoming stream is shown.
-	airplay_btn = make_circle_button(row, &icon_airplay_quick);
-	lv_obj_add_event_cb(airplay_btn, airplay_clicked_cb, LV_EVENT_CLICKED, NULL);
-	lv_obj_add_event_cb(airplay_btn, open_page_cb, LV_EVENT_LONG_PRESSED, airplay_screen);
-
 	// MSEB and the equalizer: tap to switch on or off, hold to open the page.
 	mseb_btn = make_circle_button(row, &icon_mseb);
 	lv_obj_add_event_cb(mseb_btn, mseb_clicked_cb, LV_EVENT_CLICKED, NULL);
@@ -2007,10 +1924,6 @@ void quickpanel_init(gui_config_t *cfg) {
 	peq_btn = make_circle_button(row, &icon_peq_quick);
 	lv_obj_add_event_cb(peq_btn, peq_clicked_cb, LV_EVENT_CLICKED, NULL);
 	lv_obj_add_event_cb(peq_btn, open_page_cb, LV_EVENT_LONG_PRESSED, peqpage_screen());
-
-	dlna_btn = make_circle_button(row, &icon_dlna_quick);
-	lv_obj_add_event_cb(dlna_btn, dlna_clicked_cb, LV_EVENT_CLICKED, NULL);
-	lv_obj_add_event_cb(dlna_btn, open_page_cb, LV_EVENT_LONG_PRESSED, dlna_screen);
 
 	// Each of the three opens, on a long press, the page of its own kind of
 	// listening, where its length is chosen.

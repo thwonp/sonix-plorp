@@ -22,7 +22,6 @@
 #include "src/system/library/audiobookdb.h"
 #include "src/system/device/clock.h"
 #include "src/system/playback/device_state.h"
-#include "src/system/remote/dlna.h"
 #include "src/system/remote/sonixlink.h"
 #include "src/system/streaming/msrvcache.h"
 #include "src/system/streaming/msrvdl.h"
@@ -32,7 +31,6 @@
 #include "src/system/streaming/podcastdl.h"
 #include "src/system/device/adb.h"
 #include "src/system/library/library.h"
-#include "src/system/remote/airplay.h"
 #include "src/system/net/wifi.h"
 #include "src/system/net/wifitransfer.h"
 #include "src/system/bluetooth/bluetooth.h"
@@ -615,9 +613,8 @@ static bool streaming_playback_active(void) {
 	return msrvcache_owns(path) || podcastcache_owns(path);
 }
 
-// Whether the network is the point rather than an idle drain: an AirPlay
-// receiver waiting to be found, a DLNA server, a browser halfway through an
-// upload, a server or podcast fetch in flight.
+// Whether the network is the point rather than an idle drain: a browser halfway
+// through an upload, a server or podcast fetch in flight.
 //
 // The *_network_wanted() halves matter as much as the downloading ones: between
 // the end of one track and the first bytes of the next there is an HTTPS request
@@ -627,8 +624,7 @@ static bool wifi_in_use(void) {
 	// A scan or a connect in flight counts as use: parking the radio out from
 	// under wpa_supplicant mid-association leaves the driver to sort out a
 	// teardown it did not expect.
-	return wifi_busy() || wifi_scan_running() || streaming_playback_active() || airplay_get_enabled() ||
-		   dlna_get_enabled() || sonixlink_get_enabled() ||
+	return wifi_busy() || wifi_scan_running() || streaming_playback_active() || sonixlink_get_enabled() ||
 		   wifitransfer_get_enabled() ||
 		   msrvcache_downloading(NULL, 0, NULL, 0) || msrvcache_network_wanted() || msrvdl_busy() ||
 		   msrvsync_network_wanted() ||
@@ -672,10 +668,10 @@ static bool bluetooth_in_use(void) {
 // list as "the radio has to stay up".
 //
 // A pair of headphones merely connected is not on it: a silent link is exactly
-// the state the shutdown timer exists for. Nor is an AirPlay or DLNA server
-// switched on but idle -- those hold the Wi-Fi radio (see wifi_in_use) without
-// holding the device awake, and counting them here would let one forgotten
-// toggle disable the automatic shutdown for good.
+// the state the shutdown timer exists for. Nor is a server switched on but
+// idle -- that holds the Wi-Fi radio (see wifi_in_use) without holding the
+// device awake, and counting it here would let one forgotten toggle disable the
+// automatic shutdown for good.
 //
 // A key pressed with the screen dark counts. Skipping tracks in a pocket is the
 // user doing something, and switching off under their fingers is not what a
@@ -687,7 +683,7 @@ static bool player_is_busy(bool playing, uint32_t input_idle) {
 		   usb_storage_active() ||				   // the card exported over USB
 		   gearboy_running() ||					   // the emulator
 		   library_scan_running() ||			   // a scan, which is also writing to the card
-		   audiobookdb_scan_running() || wifitransfer_running() || dlna_running() || airplay_running() ||
+		   audiobookdb_scan_running() || wifitransfer_running() ||
 		   sonixlink_is_connected() || // a phone driving the player, not a switch left on
 		   podcastcache_downloading_id() > 0 ||
 		   msrvcache_downloading(NULL, 0, NULL, 0) || msrvdl_busy() || abs_download_busy() || ota_busy(); // a firmware update being fetched
@@ -1023,7 +1019,6 @@ void power_shutdown(void) {
 	// the user never put there and will not listen to again.
 	msrvcache_clear_on_exit();
 	podcastcache_clear_on_exit();
-	dlna_clear_on_exit();
 
 	// Dark the panel first: `poweroff` goes through init's shutdown hooks,
 	// which it must -- the raw syscall with USB attached leaves the PMIC to

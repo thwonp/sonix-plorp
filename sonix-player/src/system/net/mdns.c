@@ -225,7 +225,7 @@ static int open_socket(uint32_t address) {
 	setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &on, sizeof(on));
 #ifdef SO_REUSEPORT
 	// Every responder on the machine shares 5353. Without this, starting this
-	// one while shairport's is up would simply fail to bind.
+	// one while another is up would simply fail to bind.
 	setsockopt(fd, SOL_SOCKET, SO_REUSEPORT, &on, sizeof(on));
 #endif
 

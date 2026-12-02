@@ -33,8 +33,6 @@
 #include "src/system/audio/readahead.h"
 #include "src/system/playback/audiobook.h"
 #include "src/system/playback/device_state.h"
-#include "src/system/remote/airplay.h"
-#include "src/system/remote/dlna.h"
 #include "src/system/bluetooth/btreceiver.h"
 #include "src/system/core/config.h"
 #include "src/system/core/lang.h"
@@ -629,13 +627,13 @@ static void apply_playback_status(audio_status_t status) {
 // orders are the same array and the reading is identical.
 //
 // Blank rather than "1/1" when there is nothing to be lost in: a single track,
-// a book (one long file), or playback that belongs to a phone over DLNA.
+// or a book (one long file).
 bool player_queue_position(int *position, int *count) {
 	*position = 0;
 	*count = 0;
 	int total = playlist_count();
 	int index = playlist_current_index();
-	if (total <= 1 || index < 0 || audiobook_mode || dlna_owns_playback()) {
+	if (total <= 1 || index < 0 || audiobook_mode) {
 		return false;
 	}
 	*position = (int)playlist_current_entry() + 1;
@@ -650,7 +648,7 @@ static void update_queue_position(void) {
 
 	int count = playlist_count();
 	int index = playlist_current_index();
-	bool worth_saying = count > 1 && index >= 0 && !audiobook_mode && !dlna_owns_playback();
+	bool worth_saying = count > 1 && index >= 0 && !audiobook_mode;
 
 	if (!worth_saying) {
 		lv_label_set_text(queue_position_label, "");
@@ -1040,11 +1038,8 @@ static void paint_alt_tint(void) {
 // leaves the player dressed as the wrong thing.
 //
 // Everything that is not a file on the card is somebody else's audio passing
-// through: Jellyfin, Plex, a podcast and a phone pushing over DLNA all play out
-// of a cache folder that is emptied behind them, and AirPlay does not go
-// through the decoder at all -- during an AirPlay session `current_file` still
-// names whatever local track was loaded last, so it has to be asked separately
-// rather than inferred from the path.
+// through: Jellyfin, Plex and a podcast all play out of a cache folder that is
+// emptied behind them.
 //
 // An audiobook is the one exception that IS a file on the card. It is left out
 // anyway: the page is already dressed as a book -- chapters instead of a queue,
@@ -1056,15 +1051,8 @@ static bool playing_local_file(const device_state_t *state) {
 	if (!state->current_file[0] || audiobook_is_playing()) {
 		return false;
 	}
-	airplay_state_t air;
-	airplay_get_state(&air);
-	if (air.playing) {
-		return false;
-	}
 	const char *f = state->current_file;
-	return !msrvcache_owns(f) && !podcastcache_is_episode(f) &&
-		   !dlna_owns_path(f) &&
-		   !dlna_owns_playback();
+	return !msrvcache_owns(f) && !podcastcache_is_episode(f);
 }
 
 // Puts the progress slider over the waveform, or back where it belongs.
@@ -3799,14 +3787,6 @@ static void update_repeat_button(void) {
 // per the active playback mode. If a next track starts, refresh the UI to it;
 // otherwise playback simply stays stopped (end of folder in normal mode).
 static void handle_track_finished(void) {
-	// What is playing came from DLNA: the queue belongs to the phone, not to
-	// the player. Tell it the track finished and wait for the next URL,
-	// instead of drawing from a local queue one entry long.
-	if (dlna_owns_playback()) {
-		dlna_notify_finished();
-		return;
-	}
-
 	// "Stop at the end of the episode": the queue is left exactly where it is,
 	// which is what the player already does when a queue simply runs out. Asked
 	// here and not at a boundary inside the file, because for a podcast the end
@@ -3861,10 +3841,7 @@ static void update_progress(void) {
 	device_state_get(&state);
 
 	// Asked on every poll and not only at a track change, for the routes that
-	// are not one: a phone claiming the output over AirPlay does not change the
-	// track -- it takes the DAC away under the one that is loaded -- and the
-	// answer here has to follow it. Two string compares and a struct copy,
-	// twice a second.
+	// are not one. Two string compares and a struct copy, twice a second.
 	update_layout(&state);
 
 	// The bar itself is set by set_progress_label() below, which knows
@@ -4032,13 +4009,6 @@ void player_key_play_pause(void) {
 }
 
 void player_key_next(void) {
-	// On a track coming from DLNA, "next" is a question for the phone: the
-	// queue is its own.
-	if (dlna_owns_playback()) {
-		dlna_request_next();
-		return;
-	}
-
 	// The side keys stay previous/next track on a podcast, deliberately. A
 	// book is a single file, so "next track" means nothing there and the keys
 	// become jumps. A podcast sits in a real queue of episodes: if the side
@@ -4062,17 +4032,6 @@ void player_key_next(void) {
 void player_key_prev(void) {
 	device_state_t state;
 	device_state_get(&state);
-
-	if (dlna_owns_playback()) {
-		// As elsewhere: within the first few seconds go back to the start,
-		// later ask for the previous track -- only here the phone is asked.
-		if (state.progress_current_secs > 3.0) {
-			device_state_seek(0);
-		} else {
-			dlna_request_prev();
-		}
-		return;
-	}
 
 	if (audiobook_mode) {
 		audiobook_seek_by(-(double)audiobook_skip_back(), &state);

@@ -32,7 +32,6 @@
 #include "src/system/library/abssync.h"
 #include "src/system/streaming/abs.h"
 #include "src/system/audio/eq.h"
-#include "src/system/remote/dlna.h"
 #include "src/system/gearboy/gbdb.h"
 #include "src/system/input/hookclicks.h"
 #include "src/system/input/keymap.h"
@@ -872,7 +871,6 @@ static void card_databases_attach(const char *root) {
 	podcastsubs_set_root(root);
 	podcaststate_set_root(root);
 	podcastlists_set_root(root);
-	dlna_set_root(root);
 	gbdb_set_root(root);
 	abs_set_root(root);
 	msrvdl_set_root(root);

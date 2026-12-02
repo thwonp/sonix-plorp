@@ -49,7 +49,6 @@ void quickpanel_drag_end(void);
 typedef enum {
 	QP_BTN_WIFI = 0,
 	QP_BTN_BLUETOOTH,
-	QP_BTN_AIRPLAY,
 	QP_BTN_MSEB,
 	QP_BTN_EQ,
 	QP_BTN_FADE,
@@ -57,7 +56,6 @@ typedef enum {
 	QP_BTN_LINEOUT,
 	QP_BTN_SONIXLINK,
 	QP_BTN_PEQ,
-	QP_BTN_DLNA,
 	// One per sleep timer, because there are three of them and switching off
 	// "the sleep timer" from here must not switch off somebody else's: a book
 	// counting down in the evening has nothing to do with the album that was
