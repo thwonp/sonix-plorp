@@ -477,12 +477,6 @@ static void crash_handler(int sig, siginfo_t *info, void *context) {
 	fsync(STDERR_FILENO);
 	sync();
 
-	// The charger back on. The player is about to sit here doing nothing, and
-	// if it went down holding the charge limit the battery would never fill
-	// again -- the charger driver keeps that bit until the next boot. One write
-	// to one sysfs node, which is safe enough to do from here.
-	power_charging_release();
-
 	for (;;) {
 		pause();
 	}
@@ -2011,8 +2005,8 @@ int main(int argc, char **argv) {
 #else
 	// Both NULL: the player enumerates /sys/class/power_supply and picks the
 	// battery and the chargers out by their `type`, the same way the stock
-	// firmware does. Hardcoding "battery" and "mp2731-charger" would work today
-	// and break on the next revision.
+	// firmware does. Hardcoded names would work today and break on the next
+	// revision.
 	battery_config_t battery_cfg = {
 		.battery_capacity_file = NULL,
 		.battery_status_file = NULL,
@@ -2197,7 +2191,7 @@ int main(int argc, char **argv) {
 
 	// The USB-C port, allowed to take a peripheral. Before the volume restore
 	// below, so that a DAC already plugged in at boot is found and the level
-	// lands on it rather than on a CS43198 nobody is listening to.
+	// lands on it rather than on a DAC nobody is listening to.
 	usbaudio_init();
 	usbaudio_poll();
 

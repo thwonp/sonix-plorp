@@ -9,7 +9,7 @@
 // themselves, for the one route that has nowhere else to put the volume: a
 // device on the USB-C port with no volume control of its own.
 //
-// It is NOT part of the volume law on the jacks. There the CS43198's own
+// It is NOT part of the volume law on the jacks. There the DAC's own
 // attenuation is the whole of it, and the hardware tables say so on their own:
 // each steps 0.5 dB per index from 100 down to 45, 1 dB down to 10, then 2 and
 // 5 -- a complete taper, fine at the top and coarse at the bottom -- and MDB

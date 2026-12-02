@@ -16,9 +16,6 @@ lv_obj_t *powersettings_screen;
 
 // 80 to 100 in fives. Stopping short of full is what keeps a lithium cell
 // healthy if the device mostly lives on the charger.
-#define CHARGE_LIMIT_MIN 80
-#define CHARGE_LIMIT_STEP 5
-#define CHARGE_LIMIT_COUNT 5 // 80, 85, 90, 95, 100
 
 static const struct {
 	int minutes;
@@ -43,27 +40,13 @@ static const struct {
 // switch and the card's padding and nothing else.
 #define STANDBY_CLOSED_H 76
 
-static lv_obj_t *charge_value, *charge_slider;
 static lv_obj_t *auto_off_switch, *auto_off_value, *auto_off_slider, *auto_off_card;
 static lv_obj_t *led_on_switch, *led_off_switch, *led_off_card;
 static lv_obj_t *key_lock_switch;
 static lv_obj_t *standby_switch, *standby_value, *standby_slider, *standby_card;
-static lv_obj_t *charge_note;
-static lv_obj_t *axp_limit_switch, *axp_current_switch; // the R1's two, instead of the slider
+static lv_obj_t *axp_limit_switch, *axp_current_switch; // the PMIC's two charge switches (axpcharge.h)
 
 // --- reading the saved values ---
-
-static int charge_index(void) {
-	int percent = (int)config_get_int("power", "charge_limit", 100);
-	int index = (percent - CHARGE_LIMIT_MIN) / CHARGE_LIMIT_STEP;
-	if (index < 0) {
-		index = 0;
-	}
-	if (index >= CHARGE_LIMIT_COUNT) {
-		index = CHARGE_LIMIT_COUNT - 1;
-	}
-	return index;
-}
 
 static int auto_off_index(void) {
 	int minutes = (int)config_get_int("power", "auto_off_minutes", 30);
@@ -98,20 +81,14 @@ static void set_checked(lv_obj_t *sw, bool on) {
 }
 
 void powersettings_apply(void) {
-	if (axpcharge_applies()) {
-		// The R1 has no percentage slider: a percentage limit saved on it
-		// becomes the 80 % switch.
-		if (config_get_int("power", "charge_limit", 100) < 100) {
-			config_set_int("power", "charge_limit", 100);
-			config_set_bool("power", "charge_limit_80", true);
-			config_save();
-		}
-		power_set_charge_limit(100);
-		axpcharge_set(config_get_bool("power", "charge_limit_80", false),
-					  config_get_bool("power", "charge_500ma", false));
-	} else {
-		power_set_charge_limit(CHARGE_LIMIT_MIN + (charge_index() * CHARGE_LIMIT_STEP));
+	// There is no percentage slider: a percentage limit saved by an older build
+	// becomes the 80 % switch.
+	if (config_get_int("power", "charge_limit", 100) < 100) {
+		config_set_int("power", "charge_limit", 100);
+		config_set_bool("power", "charge_limit_80", true);
+		config_save();
 	}
+	axpcharge_set(config_get_bool("power", "charge_limit_80", false), config_get_bool("power", "charge_500ma", false));
 
 	power_set_auto_off(config_get_bool("power", "auto_off", false), (uint32_t)AUTO_OFF[auto_off_index()].minutes);
 
@@ -130,9 +107,6 @@ void powersettings_apply(void) {
 }
 
 static void refresh_labels(void) {
-	if (charge_value) {
-		lv_label_set_text_fmt(charge_value, "%d%%", CHARGE_LIMIT_MIN + (charge_index() * CHARGE_LIMIT_STEP));
-	}
 	if (axp_limit_switch) {
 		set_checked(axp_limit_switch, config_get_bool("power", "charge_limit_80", false));
 		set_checked(axp_current_switch, config_get_bool("power", "charge_500ma", false));
@@ -186,15 +160,6 @@ static void refresh_labels(void) {
 		lv_obj_remove_state(auto_off_switch, LV_STATE_CHECKED);
 	}
 	settingsrow_toggle_slider_expanded(auto_off_card, auto_off);
-}
-
-static void charge_changed_cb(lv_event_t *e) {
-	(void)e;
-	int index = (int)lv_slider_get_value(charge_slider);
-	config_set_int("power", "charge_limit", CHARGE_LIMIT_MIN + (index * CHARGE_LIMIT_STEP));
-	config_save();
-	powersettings_apply();
-	refresh_labels();
 }
 
 static void axp_limit_toggled_cb(lv_event_t *e) {
@@ -293,24 +258,16 @@ void powersettings_init(gui_config_t *cfg) {
 	lv_obj_set_style_text_font(standby_note, &font_ui_22, 0);
 	lv_label_set_text(standby_note, tr("power_standby_mem_note"));
 
-	// The R1 charges through its PMIC, which takes a lower target voltage and a
-	// lower current rather than a percentage: two switches there, the slider
-	// everywhere else.
-	bool pmic = axpcharge_applies();
-	if (pmic) {
-		settingsrow_toggle(container, "power_charge_limit_80", &axp_limit_switch, axp_limit_toggled_cb);
-		lv_obj_t *limit_note = lv_label_create(container);
-		lv_label_set_long_mode(limit_note, LV_LABEL_LONG_WRAP);
-		lv_obj_set_width(limit_note, lv_pct(100));
-		lv_obj_add_style(limit_note, &theme_style_text_dim, 0);
-		lv_obj_set_style_text_font(limit_note, &font_ui_22, 0);
-		lv_label_set_text(limit_note, tr("power_charge_limit_80_note"));
-		settingsrow_toggle(container, "power_charge_500ma", &axp_current_switch, axp_current_toggled_cb);
-	} else {
-		settingsrow_slider(container, "power_charge_limit", CHARGE_LIMIT_COUNT, &charge_value, &charge_slider,
-						   charge_changed_cb);
-		lv_slider_set_value(charge_slider, charge_index(), LV_ANIM_OFF);
-	}
+	// The player charges through its PMIC, which takes a lower target voltage
+	// and a lower current rather than a percentage: two switches.
+	settingsrow_toggle(container, "power_charge_limit_80", &axp_limit_switch, axp_limit_toggled_cb);
+	lv_obj_t *limit_note = lv_label_create(container);
+	lv_label_set_long_mode(limit_note, LV_LABEL_LONG_WRAP);
+	lv_obj_set_width(limit_note, lv_pct(100));
+	lv_obj_add_style(limit_note, &theme_style_text_dim, 0);
+	lv_obj_set_style_text_font(limit_note, &font_ui_22, 0);
+	lv_label_set_text(limit_note, tr("power_charge_limit_80_note"));
+	settingsrow_toggle(container, "power_charge_500ma", &axp_current_switch, axp_current_toggled_cb);
 
 	// The LED master switch, and the standby option that depends on it.
 	settingsrow_toggle(container, "power_led_on", &led_on_switch, led_on_toggled_cb);
@@ -335,16 +292,12 @@ void powersettings_init(gui_config_t *cfg) {
 											  auto_off_toggled_cb, auto_off_changed_cb);
 	lv_slider_set_value(auto_off_slider, auto_off_index(), LV_ANIM_OFF);
 
-	// If the charger driver has no control node there is nothing to enforce
-	// the limit with, and saying so is better than a setting that silently
-	// does nothing.
-	charge_note = lv_label_create(container);
-	lv_label_set_long_mode(charge_note, LV_LABEL_LONG_WRAP);
-	lv_obj_set_width(charge_note, lv_pct(100));
-	lv_obj_add_style(charge_note, &theme_style_text_dim, 0);
-	lv_obj_set_style_text_font(charge_note, &font_ui_22, 0);
-	lv_label_set_text(charge_note, pmic || power_charge_limit_supported() ? tr("power_auto_off_note")
-																	   : tr("power_charge_limit_unavailable"));
+	lv_obj_t *auto_off_note = lv_label_create(container);
+	lv_label_set_long_mode(auto_off_note, LV_LABEL_LONG_WRAP);
+	lv_obj_set_width(auto_off_note, lv_pct(100));
+	lv_obj_add_style(auto_off_note, &theme_style_text_dim, 0);
+	lv_obj_set_style_text_font(auto_off_note, &font_ui_22, 0);
+	lv_label_set_text(auto_off_note, tr("power_auto_off_note"));
 
 	// Everything saved becomes effective now, at startup -- including the LED
 	// standby option, which lives in led.c rather than power.c.

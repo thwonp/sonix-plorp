@@ -27,8 +27,6 @@ static const sysinfo_model_t MODELS[] = {
 		.panel_height = 800,
 		.update_stem = "r1",
 		.serial_prefix = "R1",
-		.pmic_charger = true,
-		.cs43131 = true,
 	},
 };
 

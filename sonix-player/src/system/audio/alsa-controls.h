@@ -11,58 +11,19 @@ int alsa_set_control(const char *name, long value);
 // "Output Port Switch" says which routes exist at all.
 void alsa_list_controls(char *out, size_t out_size);
 
-int detect_output(void); // the "Output Port Switch" value for what is plugged in now
+// The "Output Port Switch" value: always 2 on the CS43131 board (alsa-controls.c).
+int detect_output(void);
 
-// True on the R1's audio board: one CS43131, a 3.5 mm socket and the USB-C
-// port. No HBC3000, no 4.4 mm socket, no DRE or NOS, and the digital filter
-// goes to the chip by another way. See alsa-controls.c.
-bool alsa_board_is_cs43131(void);
-
-// The route on the OTHER physical socket, where the route is parked before a
-// suspend. Routes 1 and 2 are the two faces of the 3.5 mm one and the driver
-// runs nothing between them, so a partner picked by "any different number"
-// would mute nothing.
-int output_reinit_partner(int route);
-
-// The whole output configuration as one number: the route above plus the
-// balanced line-out flag. Two configurations that differ only in the flag share
-// route 3, so anything watching for a change of output has to compare this and
-// not the route.
+// The output configuration as one number, for anything watching for a change
+// of output.
 int alsa_output_key(void);
 void auto_set_output(void);
-// Realigns this file's cached route after the "Output Port Switch" mixer has
-// been written by hand (the route parked before suspend to memory).
-void alsa_controls_note_output(int value);
-
-// After a suspend: the line-out flag and the route written once each, whatever
-// the cache holds. Wherever the suspend powered the HBC3000 off, the card's
-// suspend_pre ran first (the card module links against the HBC3000's, so it
-// registers later and suspends earlier) and the driver holds route 0: the
-// write is a real change and runs the whole sequence, the HBC3000 powered up
-// and loaded. After a refused suspend it holds the parked route instead.
-void alsa_controls_rewrite_output(void);
-
-// The card closed to everything but the route re-init after suspend to memory
-// (audio_start_output_reinit_after_resume()). Between begin and end every
-// other thread waits in alsa_set_control(), auto_set_output() and before a PCM
-// is opened. begin is idempotent. The thread doing the re-init calls
-// enter_thread before its first write and leave_thread after its last.
-void alsa_output_reinit_begin(void);
-void alsa_output_reinit_end(void);
-void alsa_output_reinit_enter_thread(void);
-void alsa_output_reinit_leave_thread(void);
-void alsa_wait_output_reinit(void);
 void set_volume(long volume);
 
 // The DAC's digital filter (0..3, see alsa-controls.c). Written only when
 // it changes.
 void set_dac_filter(int filter);
 int get_dac_filter(void);
-
-// The DAC's Dynamic Range Enhancement ("DRE_EN", 0/1). Written only when it
-// changes; the stock player has it on.
-void set_dac_dre(int enabled);
-int get_dac_dre(void);
 
 // The DAC's non-oversampling mode ("NOS_EN", 0/1), off by default.
 void set_dac_nos(int enabled);
@@ -109,25 +70,6 @@ void change_volume(long amount);
 #define ALSA_VOLUME_MUTE_DB100 (-9999999L)
 long alsa_volume_gain_db100(int percent);
 
-// Writes every control again from the values this file last chose, dropping
-// the "only write it when it changes" caches first.
-//
-// Deliberately NOT called from the resume path: on this board the PMIC holds
-// every rail at its working voltage through "mem", so the codec keeps its
-// registers and there is nothing to restore -- what really goes down is the
-// HBC3000 bridge, and the route re-init at resume is what brings that back.
-// It has no caller; see the note in alsa-controls.c.
-void alsa_controls_reapply(void);
-
-// The DAC silenced before a suspend and brought back after it, on the R3 Pro
-// II. Parking the route mutes the analogue port, but the DAC feeding it was
-// still live as its supply went, and that is a click of its own. Mute writes
-// the channel controls to silent; restore writes back the level in force.
-// Nothing on the R1, whose CS43131 is not on that path.
-void alsa_suspend_mute(void);
-void alsa_suspend_restore(void);
-
-
 // The hardware control is an attenuation: 0 is loudest, 255 is silent. Nothing
 // outside this file should have to know that, so the UI and the key handlers
 // work in plain percent, 0 = silent and 100 = loudest.
@@ -135,11 +77,7 @@ int get_volume_percent(void);
 void set_volume_percent(int percent);
 
 // Line out: the jack that is plugged in, driven for an amplifier instead of a
-// pair of headphones. On the 3.5 mm hole that is route 1 in place of 2; on the
-// 4.4 mm one it is "Balance Lineout En" plus a rewrite of route 3, which is a
-// different analogue configuration in the machine driver.
-//
-// Either way the level goes to the stock line-out index (100) through the
+// pair of headphones. The route does not change; the level goes to the stock line-out index (100) through the
 // ordinary volume path, so it follows the gain table in force. That level is
 // temporary: volume changes are refused while the mode is on, the user's own
 // level is put back on the way out, and nothing is written to the config. The

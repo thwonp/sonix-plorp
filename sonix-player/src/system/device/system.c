@@ -83,10 +83,8 @@ static const char *storage_device_name(const char *device_path) {
 //
 // Read the way the stock player does it: walk /sys/class/power_supply and sort
 // the entries by their `type`. Guessing at names does not survive a firmware
-// revision -- on this device the gauge is a CW2015 registered as "battery" and
-// the charger is "mp2731-charger", but the charger's own `status` is the one
-// that tells the truth about charging, and the gauge's `status` often just
-// says Unknown.
+// revision -- and the charger's own `status` is the one that tells the truth
+// about charging, where the gauge's `status` often just says Unknown.
 //
 //   type == "Battery"          -> capacity, and status if it is meaningful
 //   type == "Mains" or "USB"   -> online, i.e. is a charger plugged in

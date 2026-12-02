@@ -294,112 +294,11 @@ static bool restart_fresh_pending = false;
 static char restart_fresh_path[512];
 static double restart_fresh_pos;
 
-// ---------------------------------------------------------------------------
-// Re-initialising the output route after waking from mem.
-//
-// mem powers the HBC3000 (the FPGA audio bridge) off, and the card's
-// suspend_pre resets the driver's route to 0. The first route write after it
-// is therefore a real change, which runs hbc3000_enable(): power, the FPGA
-// configuration loaded over JTAG, the DAC powered up. A PCM opened before that
-// write starts the HBC3000 dead, the AIC reset fails and the device reboots.
-//
-// The write takes a few hundred milliseconds in the driver, so on the R3 Pro II
-// it runs on a low-priority thread while the screen comes back. The card is
-// closed to everything else (alsa_wait_output_reinit()) from the parking of
-// the route before mem until the write and the DAC level are done.
-// ---------------------------------------------------------------------------
-
-// On the thread that called alsa_output_reinit_enter_thread().
-static void output_reinit_now(void) {
-	long start = log_ms();
-	alsa_controls_rewrite_output();
-	// The DAC back once the real route is live again.
-	alsa_suspend_restore();
-	fprintf(stderr, "audio: output re-init after resume done in %ld ms\n", log_ms() - start);
-}
-
-static void *output_reinit_thread(void *unused) {
-	(void)unused;
-	alsa_output_reinit_enter_thread();
-	thread_be_low_priority("outreinit");
-	output_reinit_now();
-	alsa_output_reinit_leave_thread();
-	alsa_output_reinit_end();
-	return NULL;
-}
-
-void audio_start_output_reinit_after_resume(void) {
-	// No HBC3000 on the CS43131 board: nothing went down, nothing to re-init.
-	if (alsa_board_is_cs43131()) {
-		alsa_suspend_restore();
-		return;
-	}
-	fprintf(stderr, "audio: output re-init after resume, route %d, in the background\n", detect_output());
-
-	// Closed already by the parking before mem; closed here otherwise.
-	alsa_output_reinit_begin();
-	pthread_attr_t attr;
-	pthread_t thread;
-	pthread_attr_init(&attr);
-	pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
-	int err = pthread_create(&thread, &attr, output_reinit_thread, NULL);
-	pthread_attr_destroy(&attr);
-	if (err != 0) {
-		fprintf(stderr, "audio: no thread for the output re-init (%s); done here\n", strerror(err));
-		alsa_output_reinit_enter_thread();
-		output_reinit_now();
-		alsa_output_reinit_leave_thread();
-		alsa_output_reinit_end();
-	}
-}
-
-// The pop into the headphones as the R3 Pro II goes into mem.
-//
-// mem cuts the HBC3000's power with its output stage still switched on to the
-// socket, and the amplifier losing its supply with the headphones connected is
-// the thump. The mixer offers no mute for that stage -- the card's controls are
-// the route, the balanced line-out flag and DOP_EN, the codec's are before the
-// amplifier -- but a route change is the machine driver's own orderly sequence
-// (mute the old port, reconfigure, unmute the new one), and it is silent: the
-// route write at every wake runs the same sequence and nobody hears it.
-//
-// So before the suspend the route is moved to the other socket, the empty one.
-// The port in use is muted by the driver, and what goes down in mem is an
-// amplifier driving nothing. The re-init above puts the real route back.
-//
-// Called with the PCM closed: audio_suspend_freeze() has run. Closes the card
-// to everything but the re-init that follows the suspend, or the attempt.
-void audio_park_output_before_suspend(void) {
-	if (alsa_board_is_cs43131()) {
-		return; // no HBC3000, and no thump to take away
-	}
-	alsa_wait_output_reinit(); // the last wake's re-init, if still running
-	int x = detect_output();
-	if (x < 1 || x > 3) {
-		alsa_output_reinit_begin();
-		return; // not one of the analogue sockets
-	}
-	int y = output_reinit_partner(x);
-	// The DAC first: the route change mutes the old port, but the DAC feeding
-	// it would still be live when its supply goes. Silent until the wake has
-	// put the real route back (audio_start_output_reinit_after_resume()).
-	alsa_suspend_mute();
-	// The balanced line-out flag with it: on the 4.4 mm socket headphone and
-	// line out are the same route, and a report of a pop has to say which.
-	fprintf(stderr, "audio: output parked on %d before mem (was %d, balanced line out %d)\n", y, x, alsa_output_key() & 1);
-#ifndef HOST_BUILD
-	alsa_set_control("Output Port Switch", y);
-	usleep(120 * 1000); // the driver's mute and route change, before the power goes
-	alsa_controls_note_output(y);
-#endif
-	alsa_output_reinit_begin();
-}
-
 // True while the playback thread holds an open PCM handle. The suspend path
 // waits on this: no ALSA object may be alive when the SoC stops.
 static volatile bool pcm_device_open = false;
 
-// How long a paused stream may keep the device -- and with it the CS43198 and
+// How long a paused stream may keep the device -- and with it the DAC and
 // the amplifier -- powered before it is handed back. The usual way to leave the
 // player is a track paused, and holding the whole analogue chain up for hours
 // is the bulk of the standby drain. The stock player closes its device whenever
@@ -1305,9 +1204,6 @@ static void release_page_cache(void) {
 static snd_pcm_t *open_pcm_device_now(int channels, int sample_rate, int bits_per_sample, snd_pcm_uframes_t *period_size_out) {
 	snd_pcm_t *pcm_handle = NULL;
 
-	// Not on the card while the route re-init after mem is powering it up.
-	alsa_wait_output_reinit();
-
 	// A track change closes the old PCM and opens a new one back to back. On
 	// real hardware the close is not always instantaneous -- the driver can
 	// report EBUSY for a moment while the old stream is torn down -- and one
@@ -1455,7 +1351,7 @@ static snd_pcm_t *open_pcm_device_now(int channels, int sample_rate, int bits_pe
 		fprintf(stderr, "audio: %d channel(s) refused, device settled on %u\n", channels, got);
 	}
 
-	// The rate is set exactly, not "near": this DAC follows the track (the CS43198
+	// The rate is set exactly, not "near": this DAC follows the track (it
 	// is fed whatever the stream runs at), and silently resampling a 96 kHz file
 	// down to 44.1 is precisely what "the DAC does not really change rate" would
 	// look like. If the hardware truly cannot do this rate, fall back to the

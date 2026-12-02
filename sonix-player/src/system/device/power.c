@@ -293,203 +293,6 @@ static bool g_screen_on_hold;
 static bool g_screen_view_hold; // see power_hold_screen_for_view
 
 // ---------------------------------------------------------------------------
-// charge limit
-//
-// Holding the battery below full, and doing it in a way that cannot leave the
-// player unable to charge. The node is not on every firmware build, so when it
-// is missing the setting is remembered but cannot be enforced, and the settings
-// page says so rather than pretending.
-// ---------------------------------------------------------------------------
-
-// How charging is stopped: one node on the charger driver.
-//
-// Despite its name -- the driver's own property is its step-charging algorithm,
-// which is what the bit belongs to -- writing 0 here clears CHG_CONFIG in the
-// MP2731's REG04h, and that disables charging while LEAVING THE INPUT PATH
-// ACTIVE. The distinction is the whole point:
-//
-//   * the input current limit (input_current_limited) starves the system as
-//     well as the battery. A flat battery behind a throttled input cannot
-//     charge AND cannot boot the player that would release it -- which is the
-//     soft-brick this replaces;
-//   * CHG_CONFIG stops only what goes into the cell. The converter keeps
-//     supplying the system from the cable, so the player always starts and
-//     mp2731_hw_init resets the charger at every boot.
-//
-// Measured both ways on the device: with charging disabled the input still
-// carried the system (250 mA in, 0 mA into the battery, the system rail held
-// 200 mV above the cell), and with the battery physically removed the player
-// powered on from the charger alone.
-//
-// The two nodes under /sys/class/power_supply/usb/ the stock player writes are
-// not used at all: on the R3 Pro II that supply is the AXP2101 PMIC, not the
-// charger, and writing them does nothing to charging.
-#define STEP_CHARGING_NODE "/sys/class/power_supply/mp2731-charger/step_charging_enabled"
-
-// The open mp2731.ko keeps the limit itself: given the percentage once, it
-// reads the fuel gauge, stops the charge at the limit and restarts it 3 %
-// below the level the gauge settles at once charging stops, and keeps the
-// system out of suspend while the cable is in, so the limit holds whatever
-// user space is doing. Where these files are, the tick below leaves the
-// percentage to the driver and only forbids charging outright (DAC mode); the
-// stock driver has neither, and the tick does it all.
-#define DRIVER_LIMIT_NODE "/sys/class/power_supply/mp2731-charger/charge_limit_percent"
-#define DRIVER_HELD_NODE "/sys/class/power_supply/mp2731-charger/charge_limit_held"
-
-static const char *g_charge_node;	 // the writable node, NULL if there is none
-static int g_charge_limit = 100;	 // 100 = charge to full
-static bool g_charging_suspended;
-static bool g_driver_limit;			 // the driver keeps the limit (DRIVER_LIMIT_NODE)
-
-// Set while something has deliberately forbidden charging regardless of the
-// battery level -- DAC mode with the charger switched off. Kept separate from
-// g_charging_suspended, which is the automatic limit doing its job: the tick
-// must not undo a choice the user made.
-static bool g_charging_blocked;
-
-
-static void find_charge_node(void) {
-	static bool searched;
-	if (searched) {
-		return;
-	}
-	searched = true;
-
-	if (access(STEP_CHARGING_NODE, W_OK) != 0) {
-		printf("power: %s is not writable; the charge limit cannot be enforced\n", STEP_CHARGING_NODE);
-		return;
-	}
-
-	g_charge_node = STEP_CHARGING_NODE;
-	g_driver_limit = access(DRIVER_LIMIT_NODE, W_OK) == 0;
-	if (g_driver_limit) {
-		printf("power: charge limit kept by the driver through %s\n", DRIVER_LIMIT_NODE);
-	} else {
-		printf("power: charge limit will use %s\n", g_charge_node);
-	}
-}
-
-// Whether the driver is holding the charge at the limit right now.
-static bool driver_limit_held(void) { return read_long_from_file(DRIVER_HELD_NODE) == 1; }
-
-bool power_charge_limit_supported(void) {
-	find_charge_node();
-	return g_charge_node != NULL;
-}
-
-int power_get_charge_limit(void) { return g_charge_limit; }
-
-bool power_charging_held(void) {
-	if (g_driver_limit) {
-		return driver_limit_held() || axpcharge_holding();
-	}
-	return g_charging_suspended || axpcharge_holding();
-}
-
-static void charger_run(bool run);
-
-void power_charging_release(void) {
-	find_charge_node();
-	if (!g_charge_node) {
-		return;
-	}
-	charger_run(true);
-	g_charging_suspended = false;
-}
-
-void power_set_charge_limit(int percent) {
-	if (percent < 80) {
-		percent = 80;
-	}
-	if (percent > 100) {
-		percent = 100;
-	}
-	g_charge_limit = percent;
-
-	find_charge_node();
-	static int written = -1;
-	if (g_driver_limit && percent != written) {
-		write_long_to_file(DRIVER_LIMIT_NODE, percent);
-		written = percent;
-	}
-}
-
-static void charger_run(bool run) {
-	if (g_charge_node) {
-		write_long_to_file(g_charge_node, run ? 1 : 0);
-	}
-}
-
-// Called from the tick, and from anything that changes one of the inputs.
-//
-// One place decides, and it decides from scratch every time rather than from
-// what the last decision was: the charger is written only when the answer has
-// changed, so this can be called as often as anything likes.
-static void apply_charge_limit(void) {
-	find_charge_node();
-	if (!g_charge_node) {
-		return;
-	}
-
-	bool allow;
-	if (g_driver_limit) {
-		// The percentage is the driver's: what is left here is the user's own
-		// choice to stop charging, and the cable going out undoes even that.
-		allow = !usb_vbus_present() || !g_charging_blocked;
-	} else if (!usb_vbus_present()) {
-		// No cable, nothing to hold off -- and this is the case that must not
-		// be got wrong. The bit survives the charger being unplugged, so a
-		// player that left it off would meet the next cable with a charger that
-		// does nothing, until the next reboot reset it.
-		allow = true;
-	} else if (g_charging_blocked) {
-		// DAC mode with charging switched off. Outranks the percentage limit
-		// and outlasts it: the tick must not undo a choice the user made.
-		allow = false;
-	} else if (g_charge_limit >= 100) {
-		allow = true;
-	} else {
-		const char *level = read_battery_percent();
-		if (!level || level[0] < '0' || level[0] > '9') {
-			return; // no reading to judge by; leave the charger as it is
-		}
-		int percent = atoi(level);
-		// Three percent of hysteresis, so it does not chatter at the boundary.
-		allow = g_charging_suspended ? percent <= g_charge_limit - 3 : percent < g_charge_limit;
-	}
-
-	// Written once at startup whatever the answer, so the player's idea of the
-	// charger and the charger agree from the first tick rather than from the
-	// first change.
-	static bool ever_written;
-	if (ever_written && !allow == g_charging_suspended) {
-		return; // already where it should be
-	}
-	ever_written = true;
-
-	charger_run(allow);
-	g_charging_suspended = !allow;
-	printf("power: charging %s\n", allow ? "on" : g_driver_limit ? "off" : "held off at the limit");
-}
-
-// Forbids or allows charging outright, on top of whatever the percentage limit
-// is doing. DAC mode is the one caller: the choice is the user's and the
-// percentage limit must not undo it.
-void power_set_charging_allowed(bool allowed) {
-	find_charge_node();
-	g_charging_blocked = !allowed;
-
-	if (!g_charge_node) {
-		printf("power: charging cannot be controlled on this firmware\n");
-		return;
-	}
-
-	printf("power: charging %s\n", allowed ? "allowed again" : "forbidden");
-	apply_charge_limit(); // one place decides, including this
-
-}
-
-// ---------------------------------------------------------------------------
 // automatic shutdown
 // ---------------------------------------------------------------------------
 
@@ -775,7 +578,7 @@ static void unpark_radios(void) {
 // dark, but only at the end of a precise sequence -- a real player stop, a wait
 // for the stopped state, Wi-Fi and Bluetooth already dealt with, and only then
 // the write. On resume it reuses nothing: the audio stream restarts from
-// scratch (the CS43198's dai_shutdown/dai_prepare redo all the work).
+// scratch (the codec's dai_shutdown/dai_prepare redo all the work).
 //
 // The same sequence is followed here, in the narrowest case:
 //
@@ -1020,12 +823,6 @@ void power_shutdown(void) {
 	// the screen already off the wait is invisible.
 	power_screen_off();
 
-	// The charger back on before the power goes: the driver keeps that bit
-	// across a shutdown -- mp2731_shutdown writes it from the property it has
-	// stored -- and a device put away at its charge limit would meet the next
-	// cable with a charger that does nothing.
-	power_charging_release();
-
 	// Last, after everything above that writes to the card: a library check
 	// running in the background is stopped, the databases closed and the card
 	// unmounted.
@@ -1075,11 +872,7 @@ static void suspend_to_ram(void) {
 		return;
 	}
 
-	// 1-bis. The socket in use muted by the driver, so the amplifier losing
-	//        its power is not heard in the headphones.
-	audio_park_output_before_suspend();
-
-	// 1-ter. The cable remote's module off, so its bias on the microphone ring
+	// 1-bis. The cable remote's module off, so its bias on the microphone ring
 	//        is gone before mem cuts the power under it.
 	headset_suspend_prepare();
 
@@ -1112,8 +905,6 @@ static void suspend_to_ram(void) {
 		rtc_alarm_disarm(); // armed a moment ago for a sleep that never began
 		headset_suspend_finish();
 		headset_keys_wake();
-		// The route was parked and the DAC muted for a sleep that never began.
-		audio_start_output_reinit_after_resume();
 		return;
 	}
 	fputs("mem", f);
@@ -1135,21 +926,8 @@ static void suspend_to_ram(void) {
 	// starts again, like any other countdown, and the instant-wake counter below
 	// is what guards against a device that wakes itself in a loop.
 
-	// The route written again before the first play opens a PCM: on the R3 Pro
-	// II that powers the HBC3000 back up, without which the first play after a
-	// standby reboots the device. It runs in the background while the screen
-	// comes back; whatever reaches the card meanwhile waits for it.
-	//
-	// And this is the whole of what a resume owes the audio path. Volume, gain,
-	// digital filter, DRE and NOS are not rewritten because they are not lost:
-	// the AXP2101 holds every rail at its working voltage through "mem"
-	// (suspend_volage == work_voltage on all four DCDCs) and the codec driver's
-	// PM callbacks are empty, so the CS43198 keeps its registers. See the note
-	// on alsa_controls_reapply() in alsa-controls.c.
-	//
-	// After a refused suspend too: the route was parked and the DAC muted all
-	// the same, and the card stays closed until the re-init has run.
-	audio_start_output_reinit_after_resume();
+	// Nothing in the audio path is written again here: the next play opens a
+	// fresh PCM (audio_suspend_freeze()).
 	if (rc == 0) {
 
 		// And the same courtesy to the radio. The daemons came through the
@@ -1287,16 +1065,7 @@ static void suspend_if_idle(uint32_t now, bool playing) {
 	// The cable is a reason on its own: a player on the charger stays awake
 	// until it comes out.
 	//
-	// The charge limit is what the tick at the bottom of this file enforces, and
-	// nothing runs while the SoC is suspended -- a player asleep on the charger
-	// charges straight past the limit, and the release point three percent below
-	// it is never seen either. Reaching the limit does not lift this: the level
-	// falls again on its own, and only something still awake notices. (With the
-	// open mp2731.ko the driver keeps the limit, and the system awake for it, on
-	// its own.)
-	//
-	// With no limit set there is nothing to enforce, but the answer is the same,
-	// because a cable is the one case where sleeping saves nothing that matters.
+	// A cable is the one case where sleeping saves nothing that matters.
 	if (usb_vbus_present()) {
 		mem_skip("the charger is plugged in");
 		return;
@@ -1765,9 +1534,7 @@ static void power_timer_cb(lv_timer_t *timer) {
 	//           halt.
 	suspend_if_idle(now, playing);
 
-	// 4b. the charger, if it is being held below full: the MP2731 by the
-	//     percentage, or the PMIC by its own two switches on the R1
-	apply_charge_limit();
+	// 4b. the PMIC's two charge switches, re-asserted (axpcharge.h)
 	axpcharge_tick();
 
 }

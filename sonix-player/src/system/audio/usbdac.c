@@ -407,14 +407,9 @@ static void gadget_teardown(void) {
 static void apply_charging(void) {
 	bool on = usbdac_charging_enabled();
 
-	// power.c owns the charger. It stops charging through the driver's
-	// step-charging bit, which leaves the input path feeding the system -- so
-	// the player carries on running from the cable with the battery untouched,
-	// which is the whole point here.
-	power_set_charging_allowed(on);
-
-	// Say so where the user looks: with the charger off the battery icon and
-	// the LED must stop claiming a charge is happening.
+	// The PMIC charges whatever is set here: nothing in this player switches
+	// its charger off. What the choice changes is the indication -- with it
+	// off the battery icon and the LED stop showing a charge.
 	system_suppress_charging(!on);
 	printf("usbdac: charging %s while in DAC mode\n", on ? "allowed" : "held off");
 }
@@ -715,8 +710,7 @@ void usbdac_stop(void) {
 		thread_valid = false;
 	}
 
-	// Leaving DAC mode gives the charger back, and the indication with it.
-	power_set_charging_allowed(true);
+	// Leaving DAC mode gives the charge indication back.
 	system_suppress_charging(false);
 
 	gadget_teardown();

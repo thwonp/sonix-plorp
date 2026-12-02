@@ -86,7 +86,7 @@ int64_t swvolume_coefficient(int percent) {
 }
 
 // The one route this curve belongs to: a device on the USB-C port with no
-// volume control of its own. There the CS43198 is not in the path at all, so
+// volume control of its own. There the DAC is not in the path at all, so
 // the volume keys have nothing else to move -- the stream is the only place
 // left to put the level.
 //

@@ -17,7 +17,7 @@
 //
 //     {
 //         "device-name": "HiBy R1",
-//         "dac-info": "Dual Cirrus Logic CS43198",
+//         "dac-info": "Cirrus Logic CS43131",
 //         "OS_version": "1.0",
 //         "Build_version": "182",
 //         "ota-repo": "Jepl4r/sonix-player"
@@ -68,8 +68,6 @@ typedef struct {
 	int panel_height;
 	const char *update_stem; // "<stem>.upt" is the update file this player accepts
 	const char *serial_prefix; // what the number on the box starts with
-	bool pmic_charger;		   // charged by the AXP2101 alone, no MP2731 (axpcharge.h)
-	bool cs43131;			   // one CS43131, 3.5 mm only, no HBC3000 (alsa-controls.h)
 } sysinfo_model_t;
 
 // The entry for the name in the file, or NULL when the file says nothing or

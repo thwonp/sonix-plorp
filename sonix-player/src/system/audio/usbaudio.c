@@ -383,7 +383,7 @@ static void read_card_id(int card, char *out, size_t out_size) {
 // Volume" too -- so the control is found by shape rather than by name: the
 // first integer control whose name ends in "Playback Volume". Its range and
 // its channel count come with it, because a USB device's are its own and
-// nothing like the CS43198's.
+// nothing like the DAC's.
 //
 // Writable is part of the shape. A control that only reports a level is not a
 // volume control for this purpose, and taking it for one would stand the

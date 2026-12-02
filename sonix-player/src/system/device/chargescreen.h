@@ -12,9 +12,7 @@
 // then reaches the player like any other. What tells the two starts apart is
 // the PMIC's power-on status (REG20h, bit 0 the key) with the cable in, and one
 // byte of its data buffer (REG07h), which keeps its value across a restart for
-// as long as the PMIC has power. On the R3 Pro II the cable goes to the MP2731
-// charger and the status reads the key either way: there a start with the
-// cable in and the key not held is a charge. The mark:
+// as long as the PMIC has power. The mark:
 //
 //     CHARGESCREEN_MARK_NONE       powered off: a start by the cable is a charge
 //     CHARGESCREEN_MARK_STARTED    the player is running, or has been: a restart

@@ -40,15 +40,10 @@
 // together), so the PC gets the disk and the adb session both.
 #define ADB_GADGET "/sys/kernel/config/usb_gadget/adb_demo"
 
-// VBUS detection. The first node is what the stock binary polls; the second
-// is the charger's own (the stock reads that one too). Which of them actually
-// flips to 1 on this hardware differs between drivers, so *all* of them are
-// polled and any reading 1 means a cable -- the same any-supply logic the
-// battery scan uses, which is why the charge icon worked while a single-node
-// poll here saw nothing.
+// VBUS detection: the node the stock binary polls. A list, polled whole, any
+// reading 1 meaning a cable -- the same any-supply logic the battery scan uses.
 static const char *const VBUS_CANDIDATES[] = {
 	"/sys/class/power_supply/usb/online",
-	"/sys/class/power_supply/mp2731-charger/online",
 };
 
 // How often the cable is looked at. Attaching feels immediate at one second;

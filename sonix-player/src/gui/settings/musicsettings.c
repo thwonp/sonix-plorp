@@ -39,7 +39,7 @@
 lv_obj_t *musicsettings_screen;
 
 // ---------------------------------------------------------------------------
-// Filters: the CS43198's four digital filters, the same set the stock player
+// Filters: the DAC's four digital filters, the same set the stock player
 // exposes (ALSA "Digital Filter" 0..3, decompile FUN_004803e0).
 // ---------------------------------------------------------------------------
 
@@ -87,19 +87,11 @@ static void build_filter_page(gui_config_t *cfg) {
 	lv_obj_set_width(note, lv_pct(100));
 	lv_obj_add_style(note, &theme_style_text_dim, 0);
 	lv_obj_set_style_text_font(note, &font_ui_22, 0);
-	lv_label_set_text(note, tr(alsa_board_is_cs43131() ? "musicsettings_filter_note_cs43131" : "musicsettings_filter_note"));
+	lv_label_set_text(note, tr("musicsettings_filter_note_cs43131"));
 
 	refresh_filter_checks();
 	switcher_attach_back_gesture(dacfilter_screen);
 }
-
-// ---------------------------------------------------------------------------
-// DRE: the DAC's Dynamic Range Enhancement, the ALSA "DRE_EN" switch the
-// stock player writes (decompile FUN_00482120), applied at boot and on the
-// toggle.
-// ---------------------------------------------------------------------------
-
-static lv_obj_t *dre_switch;
 
 // Gapless: local music only. A stream (radio, a server track downloading) has no
 // "next track" ready to hand, and the emulator has a PCM of its own. The
@@ -125,14 +117,6 @@ void musicsettings_set_gapless_enabled(bool enabled) {
 static void gapless_toggle_cb(lv_event_t *e) {
 	(void)e;
 	musicsettings_set_gapless_enabled(lv_obj_has_state(gapless_switch, LV_STATE_CHECKED));
-}
-
-static void dre_toggle_cb(lv_event_t *e) {
-	(void)e;
-	bool on = lv_obj_has_state(dre_switch, LV_STATE_CHECKED);
-	config_set_int("audio", "dac_dre", on ? 1 : 0);
-	config_save();
-	set_dac_dre(on ? 1 : 0);
 }
 
 // NOS: the DAC's non-oversampling mode, ALSA "NOS_EN" like the stock player
@@ -586,28 +570,21 @@ static void build_balance_page(gui_config_t *cfg) {
 // Volume limit
 //
 // A switch, and while it is on one ceiling per output: the level cannot be
-// raised past it from anywhere (see alsa-controls.h). One each because the two
-// sockets and USB-C are three different things to listen through, and keep
-// three levels for the same reason. The R1 has no 4.4 mm socket, and so no
-// slider for it.
+// raised past it from anywhere (see alsa-controls.h). One each because the
+// jack and USB-C are different things to listen through, and keep their own
+// levels for the same reason.
 // ---------------------------------------------------------------------------
 
 static void refresh_active_chevrons(void);
 
 static lv_obj_t *vlimit_screen;
 static lv_obj_t *vlimit_switch;
-#define VLIMIT_OUTPUT_COUNT 3
+#define VLIMIT_OUTPUT_COUNT 2
 static lv_obj_t *vlimit_cards[VLIMIT_OUTPUT_COUNT], *vlimit_values[VLIMIT_OUTPUT_COUNT],
 	*vlimit_sliders[VLIMIT_OUTPUT_COUNT];
-static const volume_output_t VLIMIT_OUTPUTS[VLIMIT_OUTPUT_COUNT] = {VOLUME_OUTPUT_PHONES, VOLUME_OUTPUT_BALANCED,
-																	 VOLUME_OUTPUT_USB};
+static const volume_output_t VLIMIT_OUTPUTS[VLIMIT_OUTPUT_COUNT] = {VOLUME_OUTPUT_PHONES, VOLUME_OUTPUT_USB};
 
 #define VLIMIT_STEPS (100 - VOLUME_LIMIT_MIN + 1)
-
-// Asked of the audio board rather than the model: sysinfo_model() is NULL when
-// system-info.json is missing or names a player this build does not know, and
-// the board can still be told by its chip.
-static bool vlimit_has_balanced(void) { return !alsa_board_is_cs43131(); }
 
 static void vlimit_refresh(void) {
 	bool on = volume_limit_enabled();
@@ -620,8 +597,7 @@ static void vlimit_refresh(void) {
 		int limit = volume_limit(VLIMIT_OUTPUTS[i]);
 		lv_label_set_text_fmt(vlimit_values[i], "%d", limit);
 		lv_slider_set_value(vlimit_sliders[i], limit - VOLUME_LIMIT_MIN, LV_ANIM_OFF);
-		bool absent = VLIMIT_OUTPUTS[i] == VOLUME_OUTPUT_BALANCED && !vlimit_has_balanced();
-		lv_obj_set_hidden(vlimit_cards[i], !on || absent);
+		lv_obj_set_hidden(vlimit_cards[i], !on);
 	}
 }
 
@@ -662,7 +638,6 @@ static void build_volume_limit_page(gui_config_t *cfg) {
 	settingsrow_toggle(container, "on", &vlimit_switch, vlimit_toggle_cb);
 
 	static const char *const NAMES[VLIMIT_OUTPUT_COUNT] = {"musicsettings_volume_limit_phones",
-														   "musicsettings_volume_limit_balanced",
 														   "musicsettings_volume_limit_usb"};
 	for (int i = 0; i < VLIMIT_OUTPUT_COUNT; i++) {
 		vlimit_cards[i] = settingsrow_slider(container, NAMES[i], VLIMIT_STEPS, &vlimit_values[i], &vlimit_sliders[i],
@@ -1960,19 +1935,11 @@ void musicsettings_init(gui_config_t *cfg) {
 	build_filter_page(cfg);
 	settingsrow_add(container, "musicsettings_filters", NULL, switch_screen_cb, dacfilter_screen);
 
-	// Non-oversampling off and dynamic-range enhancement on by default, like the
-	// stock player. The R1's CS43131 has no DRE: no row there, and
-	// alsa-controls.c keeps it off.
+	// Non-oversampling off by default, like the stock player. The CS43131 has
+	// no DRE.
 	settingsrow_toggle(container, "musicsettings_nos", &nos_switch, nos_toggle_cb);
 	if (config_get_int("audio", "dac_nos", 0)) {
 		lv_obj_add_state(nos_switch, LV_STATE_CHECKED);
-	}
-
-	if (!alsa_board_is_cs43131()) {
-		settingsrow_toggle(container, "musicsettings_dac_dre", &dre_switch, dre_toggle_cb);
-		if (config_get_int("audio", "dac_dre", 1)) {
-			lv_obj_add_state(dre_switch, LV_STATE_CHECKED);
-		}
 	}
 
 	build_dsd_page(cfg);
@@ -1988,7 +1955,6 @@ void musicsettings_init(gui_config_t *cfg) {
 	fade_apply_setting();
 
 	set_dac_filter((int)config_get_int("audio", "dac_filter", 0));
-	set_dac_dre((int)config_get_int("audio", "dac_dre", 1));
 	set_dac_nos((int)config_get_int("audio", "dac_nos", 0));
 	set_high_gain((int)config_get_int("audio", "high_gain", 0));
 

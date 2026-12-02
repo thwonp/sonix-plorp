@@ -13,10 +13,9 @@
 // DoP (DSD over PCM) packs the bits sixteen at a time into ordinary 24-bit PCM
 // frames with a marker byte on top, sent at a sixteenth of the DSD rate, and
 // the DAC recognises the marker and switches itself into DSD. It is what this
-// hardware is built for: the sound card driver
-// (x1600_hiby_r3proii_sound_card.ko) carries a mixer control called DOP_EN
-// whose handler calls cs43198_set_dsd_en() straight into the codec, and the
-// stock player's ot_devices.json offers DSD by that route and no other.
+// hardware is built for: the sound card driver carries a mixer control called
+// DOP_EN that switches the codec into DSD, and the stock player offers DSD by
+// that route and no other.
 // Nothing may touch the samples on the way -- a volume change or an EQ band
 // would destroy the markers and the DAC would fall back to hearing white
 // noise.

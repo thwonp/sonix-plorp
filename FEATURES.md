@@ -82,13 +82,13 @@ This is everything Sonix Plorp can do today on the HiBy **R1**.
 - **Crossfeed** - mixes a bit of each channel into the other, like speakers do.
 - **Channel balance** and **Mono audio**.
 - The EQ, PEQ and MSEB also work on streamed tracks.
-- **DAC settings** - 4 digital filters, DRE, NOS, high gain, and gain compensation for DSD.
+- **DAC settings** - 4 digital filters, NOS, high gain, and gain compensation for DSD.
 - **DSD** - played natively, or converted to PCM when the output cannot take it (for example over Bluetooth).
 
 ## Volume and outputs
 
 - **The same volume curve** as the stock player.
-- **Remember volume** - one level for each output: 3.5 mm, 4.4 mm, USB-C and Bluetooth.
+- **Remember volume** - one level for each output: 3.5 mm, USB-C and Bluetooth.
 - **Volume limit** - a maximum volume for each output.
 - **Volume steps** - how much one press of the volume key changes the volume.
 - **Line out** - the jack goes to a fixed level for an amplifier, and your volume comes back when you turn it off.

@@ -1,23 +1,11 @@
 #include "axpcharge.h"
 
 #include "src/system/core/config.h"
-#include "src/system/device/sysinfo.h"
 
 #include <stdint.h>
 #include <stdio.h>
 #include <time.h>
 #include <unistd.h>
-
-#define MP2731_NODE "/sys/class/power_supply/mp2731-charger"
-
-bool axpcharge_applies(void) {
-	static int answer = -1;
-	if (answer < 0) {
-		const sysinfo_model_t *model = sysinfo_model();
-		answer = model ? model->pmic_charger : access(MP2731_NODE, F_OK) != 0;
-	}
-	return answer != 0;
-}
 
 #ifdef HOST_BUILD
 
@@ -207,9 +195,6 @@ static void log_first_contact(void) {
 }
 
 void axpcharge_set(bool limit_voltage, bool limit_current) {
-	if (!axpcharge_applies()) {
-		return;
-	}
 	log_first_contact();
 	configured = true;
 	want_voltage = limit_voltage;

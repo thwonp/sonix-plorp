@@ -6,10 +6,8 @@
 #include "src/system/audio/swvolume.h"
 #include "src/system/audio/usbaudio.h"
 #include "src/system/core/utils.h"
-#include "src/system/device/sysinfo.h"
 
 #include <alsa/asoundlib.h>
-#include <pthread.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -23,21 +21,9 @@ static long current_output = -1; // last value written to "Output Port Switch"
 // ---------------------------------------------------------------------------
 // Line out
 //
-// The same jacks, driven for an amplifier instead of a pair of headphones. It
-// is a software mode, not a jack the kernel reports: the 3.5 mm hole is always
-// "headset" and the 4.4 mm one always "balance", and what changes is the pair
-// of mixer controls written for them.
-//
-//   3.5 mm  Output Port Switch = 1   (headphone is 2; the machine driver treats
-//                                     1 and 2 as the same physical path, so what
-//                                     really changes is the fixed level)
-//   4.4 mm  Balance Lineout En = 1 THEN Output Port Switch = 3
-//
-// The flag on its own does nothing: its handler in the machine driver stores it
-// and returns. The write of the route is what reads it back and reconfigures
-// the HBC3000 GPOs for the balanced line out, which is a genuinely different
-// analogue configuration -- so the route must be written again even when it is
-// already 3 and only the flag moved.
+// The jack, driven for an amplifier instead of a pair of headphones. It is a
+// software mode, not a jack the kernel reports, and on the CS43131 board it is
+// the fixed level alone: the route stays 2 (see detect_output()).
 //
 // The level is the stock LO_VOLUME_INDEX: index 100 of the gain table in force,
 // which is the same path the volume keys take, not the number 100 written into
@@ -120,33 +106,18 @@ bool usbc_port_attached(void) { return usbc_attached(); }
 // ---------------------------------------------------------------------------
 // The R1's audio board
 //
-// One CS43131 on the SoC's I2S, a 3.5 mm socket and the USB-C port: no HBC3000
-// and no 4.4 mm socket. Its machine driver (x1600_hiby_r1_sound_card.ko) does
-// one thing with "Output Port Switch": 2 and 3 power the CS43131 up, any other
-// value powers it down. So on this board the route is always 2, written once,
-// with none of the HBC3000's re-init around it.
+// One CS43131 on the SoC's I2S, a 3.5 mm socket and the USB-C port. Its
+// machine driver (x1600_hiby_r1_sound_card.ko) does one thing with "Output Port
+// Switch": 2 and 3 power the CS43131 up, any other value powers it down. So
+// the route is always 2, written once.
 //
 // Its codec driver (codec_cs43131.ko, the open one from hiby-custom-kernel)
-// has "Digital Filter" and "NOS_EN" as on the CS43198, and no DRE_EN.
+// has "Digital Filter" and "NOS_EN", and no DRE_EN.
 // ---------------------------------------------------------------------------
-
-// The codec's register node: its presence names the board when sysinfo does
-// not.
-#define CS43131_REG_NODE "/sys/bus/i2c/devices/3-0030/write_reg_val"
-
-bool alsa_board_is_cs43131(void) {
-	static int answer = -1;
-	if (answer < 0) {
-		const sysinfo_model_t *model = sysinfo_model();
-		answer = model ? model->cs43131 : access(CS43131_REG_NODE, F_OK) == 0;
-	}
-	return answer != 0;
-}
 
 static bool lineout_on;
 static int lineout_saved_percent = -1;
 static int lineout_jack; // the jack the mode was switched on for
-static int current_balance_lineout = -1; // last value written to "Balance Lineout En"
 
 static void apply_volume_hw(int percent);
 
@@ -155,7 +126,7 @@ static int high_gain; // 0 = low gain (default, like the stock player)
 // The stock firmware's own volume curves, not a computed formula.
 //
 // The stock binary does not compute raw = 255 - volume*2.55: it reads a
-// 101-entry lookup table indexed by the UI volume 0..100. The value is CS43198
+// 101-entry lookup table indexed by the UI volume 0..100. The value is DAC
 // attenuation (0 = loudest, 255 = mute). The gain toggle picks which table, and
 // is binary:
 //
@@ -164,7 +135,7 @@ static int high_gain; // 0 = low gain (default, like the stock player)
 //
 // Confirmed from the disassembly: the gain wrapper passes "MDB" when the
 // boolean is 0 and "HDB" when it is 1. The HiBy engine's third curve, LDB,
-// exists but is not the R3 Pro II's low gain and must not be used here.
+// exists but is not the stock low gain and must not be used here.
 //
 // These two tables are the whole volume law on the jacks -- nothing is done to
 // the samples on this route -- and they are drawn as one. Each steps 0.5 dB per
@@ -213,7 +184,7 @@ long alsa_volume_gain_db100(int percent) {
 	if (percent <= 0) {
 		return ALSA_VOLUME_MUTE_DB100;
 	}
-	// One raw step of the CS43198 is 0.5 dB.
+	// One raw step of the DAC is 0.5 dB.
 	return -percent_to_raw(percent) * 50;
 }
 
@@ -296,54 +267,11 @@ void alsa_list_controls(char *out, size_t out_size) {
 	snd_ctl_close(ctl);
 }
 
-// ---------------------------------------------------------------------------
-// The route re-init after mem (see alsa-controls.h)
-//
-// Its route write powers the HBC3000 and reloads it, a few hundred
-// milliseconds inside the driver, and until it is done the card must not be
-// opened. The gate is closed from the parking of the route before mem to the
-// end of that write.
-// ---------------------------------------------------------------------------
-static pthread_mutex_t reinit_lock = PTHREAD_MUTEX_INITIALIZER;
-static pthread_cond_t reinit_cond = PTHREAD_COND_INITIALIZER;
-static bool reinit_running;
-static __thread bool reinit_thread; // true on the re-init thread itself
-
-void alsa_output_reinit_begin(void) {
-	pthread_mutex_lock(&reinit_lock);
-	reinit_running = true;
-	pthread_mutex_unlock(&reinit_lock);
-}
-
-void alsa_output_reinit_enter_thread(void) { reinit_thread = true; }
-
-void alsa_output_reinit_leave_thread(void) { reinit_thread = false; }
-
-void alsa_output_reinit_end(void) {
-	pthread_mutex_lock(&reinit_lock);
-	reinit_running = false;
-	pthread_cond_broadcast(&reinit_cond);
-	pthread_mutex_unlock(&reinit_lock);
-}
-
-void alsa_wait_output_reinit(void) {
-	if (reinit_thread) {
-		return;
-	}
-	pthread_mutex_lock(&reinit_lock);
-	while (reinit_running) {
-		pthread_cond_wait(&reinit_cond, &reinit_lock);
-	}
-	pthread_mutex_unlock(&reinit_lock);
-}
-
 int alsa_set_control(const char *name, long value) {
 	snd_ctl_t *ctl;
 	snd_ctl_elem_id_t *id;
 	snd_ctl_elem_value_t *elem;
 	int err;
-
-	alsa_wait_output_reinit();
 
 	err = snd_ctl_open(&ctl, "hw:0", 0);
 	if (err < 0) {
@@ -365,51 +293,14 @@ int alsa_set_control(const char *name, long value) {
 	return err;
 }
 
-// Returns a valid value for ALSA "Output Port Switch" based on what is plugged
-// in.
-int detect_output(void) {
-	const char *const sysfs_hs_switch = "/sys/class/switch/headset/state";
-	const char *const sysfs_bal_switch = "/sys/class/switch/balance/state";
+// The value for ALSA "Output Port Switch". The CS43131 board has one socket
+// and route 2 is the only one that keeps the DAC powered: route 1 would power
+// it down, so line out on it is the fixed level alone.
+int detect_output(void) { return 2; }
 
-	// One socket, and route 1 would power the DAC down. Line out on it is the
-	// fixed level alone.
-	if (alsa_board_is_cs43131()) {
-		return 2;
-	}
-
-	bool balanced = file_matches(sysfs_bal_switch, "1");
-
-	// Line out rides the jack that is plugged in: the balanced hole keeps route
-	// 3 and is told apart by the flag, the 3.5 mm one moves from 2 to 1. With
-	// nothing plugged in the 3.5 mm route is the default here as well.
-	if (lineout_on) {
-		return balanced ? 3 : 1;
-	}
-
-	if (balanced) {
-		return 3; // 4.4mm balanced output
-	}
-
-	if (file_matches(sysfs_hs_switch, "1")) {
-		return 2; // 3.5mm headset output
-	}
-
-	return 2; // Default to 3.5mm device
-}
-
-// See alsa-controls.h. Two sockets: {1, 2} single-ended and {3} balanced.
-int output_reinit_partner(int route) { return route == 3 ? 2 : 3; }
-
-// True when the balanced line out is what the route should be carrying: the
-// flag the machine driver reads while applying route 3.
-static bool want_balance_lineout(void) { return lineout_on && detect_output() == 3; }
-
-// What the output configuration is, as one number: the route and the balanced
-// line-out flag together. The playback loop watches this rather than the route
-// alone, because on the 4.4 mm jack headphone and line out are both route 3 and
-// only the flag tells them apart -- without it, switching to line out mid-track
-// would leave the stream on the old configuration until the next track.
-int alsa_output_key(void) { return detect_output() * 2 + (want_balance_lineout() ? 1 : 0); }
+// What the output configuration is, as one number. The playback loop watches
+// it for a change of output.
+int alsa_output_key(void) { return detect_output(); }
 
 // The DAC's four digital interpolation filters, the ALSA "Digital Filter"
 // control the stock player writes (0..3), on both boards:
@@ -431,33 +322,6 @@ void set_dac_filter(int filter) {
 
 int get_dac_filter(void) { return current_filter < 0 ? 0 : current_filter; }
 
-// The DAC's Dynamic Range Enhancement, the ALSA "DRE_EN" switch the stock
-// player writes (decompile FUN_00482120). Cached for the same reason as the
-// filter and the output route: never poke the codec idly mid-stream.
-static int current_dre = -1;
-
-// DRE does not exist on the CS43131 board: it stays off there and nothing is
-// written.
-void set_dac_dre(int enabled) {
-	enabled = enabled && !alsa_board_is_cs43131() ? 1 : 0;
-	if (enabled == current_dre) {
-		return;
-	}
-	current_dre = enabled;
-	if (alsa_board_is_cs43131()) {
-		return;
-	}
-	alsa_set_control("DRE_EN", enabled);
-	printf("set dac DRE to %d\n", enabled);
-}
-
-int get_dac_dre(void) {
-	if (alsa_board_is_cs43131()) {
-		return 0;
-	}
-	return current_dre < 0 ? 1 : current_dre;
-}
-
 // The DAC's non-oversampling mode, the ALSA "NOS_EN" switch the stock player
 // writes (decompile FUN_004820e0, settings case 0x7e). Same cached contract.
 static int current_nos = -1;
@@ -477,11 +341,10 @@ int get_dac_nos(void) { return current_nos < 0 ? 0 : current_nos; }
 // ---------------------------------------------------------------------------
 // DoP
 //
-// "DOP_EN" belongs to the sound card rather than the codec: its handler in
-// x1600_hiby_r3proii_sound_card.ko (dop_en_put) calls cs43198_set_dsd_en()
-// straight through. With it on the DAC stops reading the stream as PCM and
-// starts looking for the DoP marker in the top byte of every word; with it
-// off, a DoP stream is white noise at full level.
+// "DOP_EN" belongs to the sound card rather than the codec: its handler
+// switches the codec's DSD input on. With it on the DAC stops reading the
+// stream as PCM and starts looking for the DoP marker in the top byte of every
+// word; with it off, a DoP stream is white noise at full level.
 //
 // So it goes on before the stream is opened and off again the moment the track
 // ends. Never left on: the next track is ordinary PCM and the DAC would sit
@@ -498,7 +361,7 @@ static int current_dop = -1;
 // the sum is clamped at zero, which is what its own "dsdl gain %d, set to 0"
 // and "dsdr gain %d, set to 0" lines are about.
 //
-// So a negative entry does not attenuate. The CS43198 control is attenuation --
+// So a negative entry does not attenuate. The DAC control is attenuation --
 // a lower raw value is a louder output -- so subtracting from it takes
 // attenuation away. That is the whole point: at the same volume index a DSD
 // track comes out LOUDER than a PCM one, which is why the stock player sounds
@@ -559,34 +422,6 @@ static void write_dac_attenuation(void) {
 	alsa_set_control("Left Playback Volume", current_volume);
 }
 
-// The DAC silent through a suspend: see alsa_suspend_mute() in the header.
-static bool suspend_muted;
-
-void alsa_suspend_mute(void) {
-	if (alsa_board_is_cs43131() || suspend_muted) {
-		return;
-	}
-#ifndef HOST_BUILD
-	alsa_set_control("Right Playback Volume", 255);
-	alsa_set_control("Left Playback Volume", 255);
-	usleep(30 * 1000); // the codec's own volume ramp
-#endif
-	suspend_muted = true;
-	fprintf(stderr, "alsa: DAC muted for suspend\n");
-}
-
-void alsa_suspend_restore(void) {
-	if (!suspend_muted) {
-		return;
-	}
-	suspend_muted = false;
-#ifndef HOST_BUILD
-	write_dac_attenuation();
-	usleep(30 * 1000);
-#endif
-	fprintf(stderr, "alsa: DAC level restored after suspend\n");
-}
-
 int alsa_dsd_gain_index(void) { return dsd_gain_index; }
 
 void alsa_set_dsd_gain_index(int index) {
@@ -639,169 +474,20 @@ void set_dac_dop(int enabled) {
 
 int get_dac_dop(void) { return current_dop < 0 ? 0 : current_dop; }
 
-// ---------------------------------------------------------------------------
-// After a system suspend -- and why this has no caller
-//
-// The CS43198 keeps its registers across "mem": every AXP2101 rail carries
-// suspend_volage equal to work_voltage, so nothing is lowered, and the cs43198
-// driver's two PM callbacks are empty returns. Volume, digital filter, DRE and
-// NOS all survive, so there is nothing to write again.
-//
-// What does go down is the HBC3000 audio bridge. Its suspend callback powers
-// it off and the card's suspend_pre resets the driver's route to 0, so the
-// first route write after "mem" is a real change and runs hbc3000_enable()
-// again: audio_start_output_reinit_after_resume() makes that write.
-//
-// Calling this would mean i2c traffic to the codec on a bit-banged bus whose
-// pins nothing reprograms at resume, for no gain.
-// ---------------------------------------------------------------------------
-void alsa_controls_reapply(void) {
-	int filter = get_dac_filter();
-	int dre = get_dac_dre();
-	int nos = get_dac_nos();
-	int percent = current_percent;
-
-	current_output = -1; // force the route to be written again
-	current_balance_lineout = -1; // and the line-out flag with it
-	current_filter = -1;
-	current_dre = -1;
-	current_nos = -1;
-	// DoP is not re-applied here -- a resume restarts the track, and the play
-	// path sets it. Dropping the cache is what matters, so that the next write
-	// is not skipped.
-	current_dop = -1;
-
-	auto_set_output();
-	set_dac_filter(filter);
-	set_dac_dre(dre);
-	set_dac_nos(nos);
-	// Volume and gain live in the same register. In line out the level is the
-	// fixed index and set_volume_percent refuses to move it, so the hardware
-	// write goes through the same path the mode itself uses.
-	if (lineout_on) {
-		apply_volume_hw(LINEOUT_VOLUME_INDEX);
-	} else {
-		set_volume_percent(percent);
-	}
-
-	// stderr because printf is block-buffered into the log file, and this line
-	// has to reach the log when it happens, not when the buffer fills.
-	fprintf(stderr, "alsa: controls re-applied after resume (route, %d%%, filter %d, DRE %d, NOS %d)\n", percent,
-			filter, dre, nos);
-}
-
-// Writes the route to the mixer forcing a real transition, by writing a
-// different valid route an instant before the wanted one.
-//
-// The machine driver (codec_board_ot_put) skips the entire port
-// reconfiguration -- mute -> HBC3000/GPIO -> unmute -- when the requested route
-// equals the one it already holds in RAM ("X == current_route -> return"). On
-// the 4.4 balanced output that leaves PO_BAL_MUTE asserted: the jack is
-// detected and the software route says 3, but the balanced amplifier is never
-// unmuted, so there is no audio. Writing a different route (Y) first and then
-// the wanted one (X) makes the driver run the full sequence.
-//
-// Safe only with the PCM closed, which every caller of auto_set_output() is
-// (routing happens before opening, and a reroute closes first). Writing the
-// route on a live stream stalls the DMA.
-static int write_output_route(int route) {
-	// A different valid route, to break the "X == X" shortcut -- but one from
-	// the same socket as the target wherever there is a choice. Routes 1 and 2
-	// are the two faces of the 3.5 mm jack and the driver runs nothing when it
-	// moves between them, so they can stand in for each other for free; route 3
-	// cannot: passing through it on the way to a single-ended route would hold
-	// a balanced reconfiguration, for the delay below, with a single-ended plug
-	// in the socket.
-	int other = (route == 3) ? 2 : (route == 2 ? 1 : 2);
-	alsa_set_control("Output Port Switch", other);
-	usleep(30 * 1000); // the driver mutes and needs a short delay before the change
-	return alsa_set_control("Output Port Switch", route);
-}
-
 // Sets ALSA "Output Port Switch" from what is plugged in, and only when it has
 // actually changed: poking the output switch while the previous track is still
 // streaming stalls the audio DMA on this hardware, freezing the old stream for
 // seconds and ending it in "write error: Input/output error". The
 // current_output cache is what keeps the route from being touched mid-track.
 void auto_set_output(void) {
-	alsa_wait_output_reinit();
-
-	// The CS43131 board: one route, no line-out flag, no transition to force.
-	if (alsa_board_is_cs43131()) {
-		int route = detect_output();
-		if (route != current_output && alsa_set_control("Output Port Switch", route) >= 0) {
-			current_output = route;
-			printf("set output to %d\n", route);
-		}
-		return;
+	int route = detect_output();
+	if (route != current_output && alsa_set_control("Output Port Switch", route) >= 0) {
+		current_output = route;
+		printf("set output to %d\n", route);
 	}
-
-	// Read once: the jack can be pulled between two reads, and the route and
-	// the flag have to be decided from the same picture of the world.
-	int output = detect_output();
-	int flag = (lineout_on && output == 3) ? 1 : 0;
-	bool flag_changed = flag != current_balance_lineout;
-
-	// The flag first and always, because the driver reads it while applying the
-	// route: on the balanced jack the pair is what decides headphone or line
-	// out. Written even for the 3.5 mm route, so that coming back to the
-	// balanced hole cannot find a stale 1 still set.
-	if (flag_changed) {
-		if (alsa_set_control("Balance Lineout En", flag) < 0) {
-			// The cache must never claim a write that did not happen: the next
-			// call would skip it and the driver would read the old flag while
-			// applying the route.
-			flag_changed = false;
-		} else {
-			current_balance_lineout = flag;
-		}
-	}
-
-	if (output == current_output && !flag_changed) {
-		return;
-	}
-
-	if (output == current_output) {
-		// Same route, different flag: this write looks redundant and is not.
-		// It is what makes the driver run its HBC3000 reconfiguration for the
-		// new flag -- that step happens before the "same route, nothing to do"
-		// shortcut -- so it must not be optimised away.
-		alsa_set_control("Output Port Switch", output);
-		printf("set output to %d (balanced line out %d)\n", output, flag);
-		return;
-	}
-
-	if (write_output_route(output) >= 0) {
-		current_output = output;
-	}
-
-	printf("set output to %d\n", output);
 }
 
-// Realigns the route cache after something else wrote "Output Port Switch"
-// directly (the route parked before mem), so the cache never claims a route
-// the driver does not hold.
-void alsa_controls_note_output(int value) { current_output = value; }
-
-void alsa_controls_rewrite_output(void) {
-	alsa_wait_output_reinit();
-
-	int output = detect_output();
-	int flag = (lineout_on && output == 3) ? 1 : 0;
-
-	// The flag first: the driver reads it while applying route 3.
-	current_balance_lineout = -1;
-	if (alsa_set_control("Balance Lineout En", flag) >= 0) {
-		current_balance_lineout = flag;
-	}
-	current_output = -1;
-	if (alsa_set_control("Output Port Switch", output) >= 0) {
-		current_output = output;
-	}
-	printf("set output to %d after suspend (balanced line out %d)\n", output, flag);
-}
-
-// Raw CS43198 attenuation, 0-255, applied to both channels.
+// Raw DAC attenuation, 0-255, applied to both channels.
 void set_volume(long volume) {
 	current_volume = volume;
 
@@ -824,7 +510,7 @@ void set_volume(long volume) {
 // them and not one: 4.4 mm and 3.5 mm are different amplifier configurations
 // into different headphones, so a level that is right for one is a level
 // nobody chose for the other. USB-C is the fourth, and its level goes to the
-// device out there rather than to the CS43198, so it is not even the same
+// device out there rather than to the DAC, so it is not even the same
 // attenuation.
 static volume_output_t profile_out = VOLUME_OUTPUT_PHONES;
 static int level[VOLUME_OUTPUT_COUNT] = {-1, -1, -1, -1}; // -1 = never set, so the first reading adopts it
@@ -1057,7 +743,7 @@ static void apply_volume_hw(int percent) {
 	write_dac_attenuation();
 
 	// And, if the sound is leaving over the USB-C port, on the device out
-	// there: the CS43198's attenuation is not in that path at all. Free when
+	// there: the DAC's attenuation is not in that path at all. Free when
 	// nothing is plugged in -- the call looks at one integer and returns.
 	usbaudio_apply_volume(percent);
 
@@ -1118,20 +804,6 @@ void change_volume_percent(int delta) { set_volume_percent(get_volume_percent() 
 
 bool lineout_is_active(void) { return lineout_on; }
 
-// Writes the route from here only when nothing is streaming. Reprogramming the
-// codec under a live PCM stalls the audio DMA on this hardware -- it is the
-// whole reason auto_set_output() has a cache -- and this function is called
-// from the GUI thread, which knows nothing about where the playback thread is.
-// While a track is running the mode change is left to that thread: it compares
-// alsa_output_key() every few buffers and reroutes between two writes, which is
-// the one moment no stream is live.
-static void lineout_apply_route(void) {
-	if (audio_get_status() != AUDIO_STATUS_STOPPED) {
-		return;
-	}
-	auto_set_output();
-}
-
 void lineout_set(bool on) {
 	if (on == lineout_on) {
 		return;
@@ -1159,21 +831,15 @@ void lineout_set(bool on) {
 		lineout_saved_percent = current_percent;
 		lineout_jack = jack;
 		lineout_on = true;
-		lineout_apply_route(); // the flag and the route, in that order
 		apply_volume_hw(LINEOUT_VOLUME_INDEX);
 		fprintf(stderr, "alsa: line out on (jack %d, index %d)\n", lineout_jack, LINEOUT_VOLUME_INDEX);
 		return;
 	}
 
-	// Out: the level first, then the route, and not the other way round. The
-	// route write ends with the driver unmuting the headphone path, and the two
-	// mixer round trips between that and a later volume write would be spent
-	// with headphones on the socket at the line-out level.
 	int back = lineout_saved_percent >= 0 ? lineout_saved_percent : current_percent;
 	lineout_saved_percent = -1;
 	lineout_on = false;
 	apply_volume_hw(back);
-	lineout_apply_route();
 	fprintf(stderr, "alsa: line out off (back to %d%%)\n", back);
 }
 

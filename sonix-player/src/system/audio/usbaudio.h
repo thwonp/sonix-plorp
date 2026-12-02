@@ -49,7 +49,7 @@ bool usbaudio_active(void);
 // The card's name ("Headset", "USB Audio DAC"...), empty when there is none.
 void usbaudio_card_name(char *out, size_t out_size);
 
-// The volume, on the USB device's own control. The CS43198's attenuation is
+// The volume, on the USB device's own control. The DAC's attenuation is
 // not in the path any more once the audio leaves as USB packets, so the
 // built-in volume does nothing and this is what has to move instead. No-op
 // when nothing is attached, or when the device exposes no volume control --

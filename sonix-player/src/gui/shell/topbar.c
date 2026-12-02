@@ -19,6 +19,7 @@
 #include "src/system/audio/audio.h"
 #include "src/system/audio/usbaudio.h"
 #include "src/system/bluetooth/bluetooth.h"
+#include "src/system/device/axpcharge.h"
 #include "src/system/device/clock.h"
 #include "src/system/core/config.h"
 #include "src/system/playback/device_state.h"
@@ -569,10 +570,11 @@ static void jack_timer_cb(lv_timer_t *timer) {
 	// "Charging" out of the power supplies means a cable that is supplying,
 	// which stays true long after the battery has stopped taking anything. What
 	// the bolt and the red LED are for is a charge in progress, so the two
-	// endings of one are taken out of it: the battery full, and the charger held
-	// off at the configured limit. The cable is still in and the player still
-	// runs off it -- there is simply nothing left to indicate.
-	bool done = state.battery_charging && percent >= 0 && (percent >= 100 || power_charging_held());
+	// endings of one are taken out of it: the battery full, and the charge
+	// ended at the lowered voltage of the 80 % switch (axpcharge.h). The cable
+	// is still in and the player still runs off it -- there is simply nothing
+	// left to indicate.
+	bool done = state.battery_charging && percent >= 0 && (percent >= 100 || axpcharge_holding());
 
 	// One number for the whole answer, so the two halves can never disagree:
 	// 0 no cable, 1 a cable with nothing going into the battery, 2 charging.

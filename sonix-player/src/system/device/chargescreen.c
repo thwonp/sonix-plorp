@@ -42,7 +42,6 @@ bool chargescreen_mark(int mark) {
 #define AXP_REG_MARK 0x07
 #define AXP_REG_PWRON_STATUS 0x20
 #define AXP_PWRON_KEY 0x01
-#define AXP_REG_IRQ_STATUS0 0x48
 
 #define FB_DEV "/dev/fb0"
 #define BLANK_NODE "/sys/class/graphics/fb0/blank"
@@ -50,9 +49,7 @@ bool chargescreen_mark(int mark) {
 #define BACKLIGHT_MAX_NODE "/sys/class/backlight/backlight_pwm0/max_brightness"
 #define SUPPLY_DIR "/sys/class/power_supply"
 
-// The R3 Pro II's RGB LED takes a pattern; the R1 has a red and a blue LED of
-// their own (led.c). Patterns: 1 the start-up aqua, 5 off, 6 the charging red.
-#define LED_PATTERN_NODE "/sys/class/leds/sgm31324-leds/led_pattern"
+// The red and the blue LED (led.c).
 #define LED_RED_TRIGGER_NODE "/sys/class/leds/red/trigger"
 #define LED_BLUE_NODE "/sys/class/leds/blue/brightness"
 
@@ -164,8 +161,8 @@ static bool vbus_good(bool *known) {
 }
 
 // The PMIC's VBUS-good bit, which answers from the first moment, or any supply
-// that is not a battery and says it is online. Both, because on the R3 Pro II
-// the cable reaches the MP2731 charger and not necessarily the PMIC's input.
+// that is not a battery and says it is online: the supplies answer for a cable
+// the PMIC cannot be asked about.
 static bool cable_in(void) {
 	bool known;
 	if (vbus_good(&known)) {
@@ -194,17 +191,14 @@ static bool cable_in(void) {
 static void led(charge_led_t state) {
 	switch (state) {
 	case CHARGE_LED_RED:
-		write_str(LED_PATTERN_NODE, "6");
 		write_str(LED_RED_TRIGGER_NODE, "breathing");
 		write_str(LED_BLUE_NODE, "0");
 		break;
 	case CHARGE_LED_START:
-		write_str(LED_PATTERN_NODE, "1");
 		write_str(LED_RED_TRIGGER_NODE, "none");
 		write_str(LED_BLUE_NODE, "50");
 		break;
 	case CHARGE_LED_OFF:
-		write_str(LED_PATTERN_NODE, "5");
 		write_str(LED_RED_TRIGGER_NODE, "none");
 		write_str(LED_BLUE_NODE, "0");
 		break;
@@ -683,39 +677,7 @@ bool chargescreen_mark(int mark) { return axpcharge_reg_write(AXP_REG_MARK, (uin
 // The charge limit the settings ask for, as powersettings_apply() sets it once
 // the interface is up: the drivers start every boot without it.
 static void apply_charge_limit(void) {
-	if (axpcharge_applies()) {
-		axpcharge_set(config_get_bool("power", "charge_limit_80", false), config_get_bool("power", "charge_500ma", false));
-	} else {
-		power_set_charge_limit((int)config_get_int("power", "charge_limit", 100));
-	}
-}
-
-// The power key, down at this moment.
-static bool power_key_down(void) {
-	int keys = open_keys();
-	if (keys < 0) {
-		return false;
-	}
-	unsigned long bits[KEY_MAX / (8 * sizeof(unsigned long)) + 1];
-	memset(bits, 0, sizeof(bits));
-	bool down = ioctl(keys, EVIOCGKEY(sizeof(bits)), bits) >= 0 && (bits[KEY_POWER / (8 * sizeof(unsigned long))] >> (KEY_POWER % (8 * sizeof(unsigned long))) & 1);
-	close(keys);
-	return down;
-}
-
-// The R3 Pro II: the cable reaches the MP2731 charger, not the PMIC, and the
-// status names the power-on pin for a start by the cable as for one by the
-// key. A charge is a start with the cable in and the key not held; the
-// interrupt status is logged for the record.
-static bool wanted_mp2731(uint8_t source, bool cable) {
-	uint8_t irq[3] = {0};
-	for (int i = 0; i < 3; i++) {
-		axpcharge_reg_read((uint8_t)(AXP_REG_IRQ_STATUS0 + i), &irq[i]);
-	}
-	bool key = power_key_down();
-	bool by_cable = cable && !key;
-	printf("charge: power-on status 0x%02x, irq status %02x %02x %02x, cable %s, key %s, %s\n", source, irq[0], irq[1], irq[2], cable ? "in" : "out", key ? "down" : "up", by_cable ? "a charge" : "not a charge");
-	return by_cable;
+	axpcharge_set(config_get_bool("power", "charge_limit_80", false), config_get_bool("power", "charge_500ma", false));
 }
 
 static bool wanted(void) {
@@ -737,9 +699,6 @@ static bool wanted(void) {
 		return false;
 	}
 	bool cable = cable_in();
-	if (!axpcharge_applies()) {
-		return wanted_mp2731(source, cable);
-	}
 	// Not by the key, with the cable in: the status says VBUS.
 	bool by_cable = !(source & AXP_PWRON_KEY) && cable;
 	printf("charge: power-on status 0x%02x, cable %s, %s\n", source, cable ? "in" : "out", by_cable ? "lit by the cable" : "not a charge");
