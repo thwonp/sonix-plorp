@@ -32,6 +32,8 @@ sonix-packer/r1.upt
 sonix-packer/sonix_player
 sonix-packer/r1_original.upt
 sonix-packer/sonix_launch
+sonix-packer/tailscaled
+sonix-packer/LICENSE-tailscale.md
 
 sonix-player/tmp/
 

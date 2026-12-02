@@ -1,8 +1,7 @@
 #!/bin/sh
-# Builds the tailscaled that Sonix Plorp downloads when Tailscale is first
-# turned on (src/system/net/tailscale.c): pinned source, pinned Go image,
-# GOARCH=mipsle GOMIPS=softfloat, CGO off, so the output is reproducible and
-# its SHA-256 can be compiled into the player.
+# Builds the tailscaled that the firmware packer puts in /usr/bin (run by
+# src/system/net/tailscale.c): pinned source, pinned Go image, GOARCH=mipsle
+# GOMIPS=softfloat, CGO off, so the output is reproducible.
 #
 # Feature set: userspace networking only - the R1's kernel has no TUN, so no
 # osrouter, iptables or DNS manager - and no CLI (the player speaks the
@@ -10,9 +9,9 @@
 #
 #   tools/build-tailscale.sh
 #
-# Output in ~/.cache/sonix-plorp/tailscale (or $OUT): tailscaled,
-# tailscaled-mipsle.gz (the release asset, tag tailscale-$VER) and
-# LICENSE-tailscale.md. Needs docker or podman.
+# Output in ~/.cache/sonix-plorp/tailscale (or $OUT): tailscaled and
+# LICENSE-tailscale.md; copy both next to sonix-packer/sonix_firmware_packer.sh.
+# Needs docker or podman.
 set -e
 VER=1.104.7
 SUM=fa1c922b33d0f6db6b073800d7a62fa84081323d247b21547c63a98ed7ecac14
@@ -40,7 +39,6 @@ go build -tags=\"\$tags\" -trimpath \
 	-ldflags '-w -s -X tailscale.com/version.longStamp=$VER-sonixplorp -X tailscale.com/version.shortStamp=$VER' \
 	-o tailscaled ./cmd/tailscaled"
 cp "$W/tailscaled" "$O/tailscaled"
-gzip -9 -n -c "$O/tailscaled" > "$O/tailscaled-mipsle.gz"
 # Its BSD-3 text, then its own list of the Go packages linked in and theirs.
 {
 	cat "$W/LICENSE"
@@ -49,4 +47,4 @@ gzip -9 -n -c "$O/tailscaled" > "$O/tailscaled-mipsle.gz"
 } > "$O/LICENSE-tailscale.md"
 rm -rf "$W"
 sha256sum "$O/tailscaled"
-ls -l "$O/tailscaled-mipsle.gz"
+ls -l "$O/tailscaled"

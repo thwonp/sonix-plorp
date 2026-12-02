@@ -10,6 +10,9 @@
 #   sonix_player               the binary to install
 #   sonix_launch               waits for the player and reboots when it exits
 #                              (optional: without it the launcher's shell does)
+#   tailscaled                 the Tailscale daemon, from tools/build-tailscale.sh
+#   LICENSE-tailscale.md       and its licence (optional: without them the
+#                              player says Tailscale is not in the firmware)
 #   kernel/xImage-R1           a kernel to install instead of the stock one
 #                              (optional: without it the stock kernel stays)
 #   kernel/modules.builtin-R1  the drivers that kernel has built in, one
@@ -79,6 +82,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" >/dev/null 2>&1 && pwd)"
 
 PLAYER_BIN="$SCRIPT_DIR/sonix_player"
 LAUNCH_BIN="$SCRIPT_DIR/sonix_launch"
+TAILSCALED_BIN="$SCRIPT_DIR/tailscaled"
+TAILSCALE_LICENSE="$SCRIPT_DIR/LICENSE-tailscale.md"
 
 # Kernels to install, one per model folder name: kernel/xImage-R1.
 # Not under assets/, which is copied into the rootfs.
@@ -755,6 +760,24 @@ build_one() {
 		warn "kernel/modules.builtin-$MODEL_DIR is here but kernel/xImage-$MODEL_DIR is not: the stock kernel stays, so no module is removed"
 	elif [ -f "$KERNEL_DIR/xImage-$MODEL_DIR" ]; then
 		warn "no kernel/modules.builtin-$MODEL_DIR: every module in module_driver/ is kept, built into kernel/xImage-$MODEL_DIR or not"
+	fi
+
+	# ==========================================================================
+	# 5b2. tailscaled
+	# ==========================================================================
+	#
+	# Run by the player from /usr/bin (src/system/net/tailscale.c); its state
+	# stays in /usr/data. The licence goes beside it: the binary is BSD-3.
+	if [ -f "$TAILSCALED_BIN" ]; then
+		step "[$MODEL_NAME] installing tailscaled"
+		[ -f "$TAILSCALE_LICENSE" ] || die "tailscaled is here but LICENSE-tailscale.md is not; both come from tools/build-tailscale.sh."
+		cp -f "$TAILSCALED_BIN" "$SQUASH_DIR/usr/bin/tailscaled"
+		chmod 755 "$SQUASH_DIR/usr/bin/tailscaled"
+		mkdir -p "$SQUASH_DIR/usr/share/doc/tailscale"
+		cp -f "$TAILSCALE_LICENSE" "$SQUASH_DIR/usr/share/doc/tailscale/LICENSE.md"
+		say "    usr/bin/tailscaled, $(get_size "$TAILSCALED_BIN") bytes"
+	else
+		warn "no tailscaled next to this script: the image has no Tailscale (build it with sonix-player/tools/build-tailscale.sh)"
 	fi
 
 	# ==========================================================================

@@ -60,9 +60,6 @@ static void refresh(void) {
 	case TS_OFF:
 		lv_label_set_text(status_label, tr("tailscale_off_note"));
 		break;
-	case TS_INSTALLING:
-		lv_label_set_text_fmt(status_label, tr("tailscale_installing"), s.percent < 0 ? 0 : s.percent);
-		break;
 	case TS_STARTING:
 		lv_label_set_text(status_label, tr("turning_on"));
 		break;

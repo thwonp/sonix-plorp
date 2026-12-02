@@ -21,16 +21,14 @@
 
 typedef enum {
 	TS_OFF,		   // the switch is off
-	TS_INSTALLING, // downloading tailscaled; see `percent`
 	TS_STARTING,   // the daemon is starting or not connected yet
 	TS_LOGIN,	   // waiting for a sign-in: `url` holds the link once there is one
 	TS_RUNNING,	   // on the tailnet: `ip` holds the player's 100.x address
-	TS_FAILED,	   // could not be installed or started; the switch stays on
+	TS_FAILED,	   // not in the firmware, or could not be started; the switch stays on
 } ts_state_t;
 
 typedef struct {
 	ts_state_t state;
-	int percent;	 // TS_INSTALLING: 0-100, or -1 when the size is unknown
 	char ip[48];	 // TS_RUNNING
 	char name[128];	 // TS_RUNNING: the name on the tailnet ("sonix-plorp-r1")
 	char url[256];	 // TS_LOGIN: the sign-in link, empty until the server gives one
@@ -42,7 +40,7 @@ void tailscale_init(void);
 
 bool tailscale_enabled(void);
 
-// The switch. Returns at once: installing, starting and stopping happen on the
+// The switch. Returns at once: starting and stopping happen on the
 // worker thread, and the page follows them through tailscale_status().
 void tailscale_set_enabled(bool on);
 

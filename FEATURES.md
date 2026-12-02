@@ -158,7 +158,7 @@ This is everything Sonix Plorp can do today on the HiBy **R1**.
 
 ## Wireless
 
-- **Tailscale** - Wireless > Tailscale puts the player on your tailnet, so the Jellyfin, Plex and Audiobookshelf servers at home can be reached from anywhere. Sign in by scanning the code. About 6 MB is downloaded the first time.
+- **Tailscale** - Wireless > Tailscale puts the player on your tailnet, so the Jellyfin, Plex and Audiobookshelf servers at home can be reached from anywhere. Sign in by scanning the code.
 - **Wi-Fi** - see the networks around you, connect, forget, and see the details of the one you are on.
 - **Bluetooth headphones and speakers** - pair, connect and forget. The best codec your device supports is chosen by itself, and you can see the list. The volume can be synced with the headphones, and you can rename your paired devices.
 - **AirPods** - battery for each earbud and the case, and noise control (off, noise cancellation, transparency, adaptive). You choose which modes the stem switches between.

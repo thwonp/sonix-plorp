@@ -264,6 +264,7 @@ sonix-packer/
 ├── r1_original.upt          the stock firmware of the R1, from HiBy
 ├── sonix_player             the binary from `make target`
 ├── sonix_launch             also from `make target`; optional
+├── tailscaled               from `tools/build-tailscale.sh`, with LICENSE-tailscale.md; optional (no Tailscale without it)
 ├── kernel/                  xImage-R1; optional
 └── assets/
     └── R1/                  the overlay for the R1

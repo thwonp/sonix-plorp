@@ -4,8 +4,6 @@
 
 #include "src/system/core/config.h"
 #include "src/system/core/json.h"
-#include "src/system/core/sha256.h"
-#include "src/system/net/http.h"
 
 #include <dirent.h>
 #include <errno.h>
@@ -30,14 +28,10 @@
 // The build: tailscaled 1.104.7, GOARCH=mipsle GOMIPS=softfloat, userspace
 // networking only (no osrouter, iptables or DNS manager: nothing on the device
 // would use them), no CLI (this file speaks the LocalAPI), plus the outbound
-// proxy. Published as a release asset of this repository; the hash is of the
-// uncompressed binary.
-#define TS_VERSION "1.104.7"
-#define TS_URL "https://github.com/thwonp/sonix-plorp/releases/download/tailscale-" TS_VERSION "/tailscaled-mipsle.gz"
-#define TS_SHA256 "33b29419b35c8ead177d5d654691ceb2890f096472255190bdd5d6cbe388d2d4"
-
+// proxy (tools/build-tailscale.sh). It ships in the rootfs; its state lives on
+// the writable partition, so a firmware update keeps the player signed in.
+#define TS_BIN "/usr/bin/tailscaled"
 #define TS_DIR "/usr/data/tailscale"
-#define TS_BIN TS_DIR "/tailscaled"
 #define TS_STATE_DIR TS_DIR "/state"
 #define TS_SOCKET "/tmp/tailscaled.sock"
 #define TS_PROXY_HOST "127.0.0.1"
@@ -68,10 +62,9 @@ static ts_status_t status;
 // Read by tailscale_route() on every connection: a plain flag, no lock.
 static volatile bool running;
 
-static void set_status(ts_state_t state, int percent, const char *error) {
+static void set_status(ts_state_t state, const char *error) {
 	pthread_mutex_lock(&lock);
 	status.state = state;
-	status.percent = percent;
 	if (state != TS_RUNNING) {
 		status.ip[0] = '\0';
 		status.name[0] = '\0';
@@ -276,7 +269,7 @@ static bool poll_daemon(time_t *last_login_ask) {
 	free(body);
 
 	if (strcmp(state, "Running") == 0) {
-		set_status(TS_RUNNING, 0, NULL);
+		set_status(TS_RUNNING, NULL);
 		pthread_mutex_lock(&lock);
 		snprintf(status.ip, sizeof(status.ip), "%s", ip);
 		snprintf(status.name, sizeof(status.name), "%s", name);
@@ -291,7 +284,7 @@ static bool poll_daemon(time_t *last_login_ask) {
 			lapi_want_running();
 			lapi("POST", "/localapi/v0/login-interactive", NULL, NULL);
 		}
-		set_status(TS_LOGIN, 0, NULL);
+		set_status(TS_LOGIN, NULL);
 		pthread_mutex_lock(&lock);
 		snprintf(status.url, sizeof(status.url), "%s", auth_url);
 		pthread_mutex_unlock(&lock);
@@ -303,112 +296,8 @@ static bool poll_daemon(time_t *last_login_ask) {
 	if (strcmp(state, "Stopped") == 0) {
 		lapi_want_running();
 	}
-	set_status(TS_STARTING, 0, NULL);
+	set_status(TS_STARTING, NULL);
 	return true;
-}
-
-// ---------------------------------------------------------------------------
-// Installing the daemon
-// ---------------------------------------------------------------------------
-
-static bool file_sha256(const char *path, char out[SHA256_HEX_LEN]) {
-	FILE *f = fopen(path, "rb");
-	if (!f) {
-		return false;
-	}
-	sha256_ctx c;
-	sha256_init(&c);
-	char buf[16384];
-	size_t n;
-	while ((n = fread(buf, 1, sizeof(buf), f)) > 0) {
-		sha256_update(&c, buf, n);
-	}
-	fclose(f);
-	sha256_final_hex(&c, out);
-	return true;
-}
-
-// Downloads, unpacks and checks tailscaled. `err` gets a language key.
-static bool install(const char **err) {
-	// Copied: this runs on the worker, and the config store may change under it.
-	// The two keys are there for testing a build from another address.
-	char url[512], want[SHA256_HEX_LEN + 1];
-	snprintf(url, sizeof(url), "%s", config_get(CFG_SECTION, "download_url", TS_URL));
-	snprintf(want, sizeof(want), "%s", config_get(CFG_SECTION, "download_sha256", TS_SHA256));
-	const char *gz = TS_DIR "/tailscaled.gz.part";
-	const char *part = TS_DIR "/tailscaled.part";
-
-	mkdir(TS_DIR, 0755);
-	mkdir(TS_STATE_DIR, 0700);
-	set_status(TS_INSTALLING, 0, NULL);
-	printf("tailscale: downloading %s\n", url);
-
-	http_stream_t st;
-	if (!http_stream_open(&st, url, 20)) {
-		*err = "tailscale_download_failed";
-		return false;
-	}
-	FILE *f = fopen(gz, "wb");
-	if (!f) {
-		http_stream_close(&st);
-		*err = "tailscale_no_space";
-		return false;
-	}
-	long total = st.content_length, done = 0;
-	char buf[16384];
-	int n;
-	bool ok = true;
-	while ((n = http_stream_read(&st, buf, sizeof(buf))) > 0) {
-		if (fwrite(buf, 1, (size_t)n, f) != (size_t)n) {
-			*err = "tailscale_no_space";
-			ok = false;
-			break;
-		}
-		done += n;
-		set_status(TS_INSTALLING, total > 0 ? (int)(done * 100 / total) : -1, NULL);
-		pthread_mutex_lock(&lock);
-		bool cancelled = !want_on;
-		pthread_mutex_unlock(&lock);
-		if (cancelled) {
-			ok = false;
-			*err = NULL;
-			break;
-		}
-	}
-	if (ok && (n < 0 || (total > 0 && done != total))) {
-		*err = "tailscale_download_failed";
-		ok = false;
-	}
-	http_stream_close(&st);
-	if (fclose(f) != 0 && ok) {
-		*err = "tailscale_no_space";
-		ok = false;
-	}
-
-	if (ok) {
-		// BusyBox's gunzip: the paths are fixed, nothing here comes from outside.
-		ok = system("gunzip -c " TS_DIR "/tailscaled.gz.part > " TS_DIR "/tailscaled.part") == 0;
-		if (!ok) {
-			*err = "tailscale_no_space";
-		}
-	}
-	unlink(gz);
-
-	char got[SHA256_HEX_LEN];
-	if (ok && (!file_sha256(part, got) || strcmp(got, want) != 0)) {
-		printf("tailscale: checksum %s, wanted %s\n", got, want);
-		*err = "tailscale_check_failed";
-		ok = false;
-	}
-	if (ok && (chmod(part, 0755) != 0 || rename(part, TS_BIN) != 0)) {
-		*err = "tailscale_no_space";
-		ok = false;
-	}
-	if (!ok) {
-		unlink(part);
-	}
-	sync();
-	return ok;
 }
 
 // ---------------------------------------------------------------------------
@@ -434,25 +323,22 @@ static void *worker(void *arg) {
 
 		if (!on) {
 			stop_daemon();
-			set_status(TS_OFF, 0, NULL);
+			set_status(TS_OFF, NULL);
 			failed = false;
 			restarts = 0;
 		} else if (!failed) {
-			const char *err = NULL;
-			if (access(TS_BIN, X_OK) != 0 && !install(&err)) {
-				if (err) {
-					printf("tailscale: install failed (%s)\n", err);
-					set_status(TS_FAILED, 0, err);
-					failed = true;
-				}
+			if (access(TS_BIN, X_OK) != 0) {
+				printf("tailscale: no %s in this firmware\n", TS_BIN);
+				set_status(TS_FAILED, "tailscale_missing");
+				failed = true;
 			} else if (find_daemon() < 0) {
 				if (restarts >= MAX_RESTARTS) {
-					set_status(TS_FAILED, 0, "tailscale_daemon_failed");
+					set_status(TS_FAILED, "tailscale_daemon_failed");
 					failed = true;
 				} else {
 					restarts++;
 					last_login_ask = 0;
-					set_status(TS_STARTING, 0, NULL);
+					set_status(TS_STARTING, NULL);
 					start_daemon();
 				}
 			} else {
@@ -488,6 +374,12 @@ static void *worker(void *arg) {
 // ---------------------------------------------------------------------------
 
 void tailscale_init(void) {
+	// Earlier builds downloaded the daemon here (18 MB); the rootfs has it now.
+	unlink(TS_DIR "/tailscaled");
+	unlink(TS_DIR "/tailscaled.part");
+	unlink(TS_DIR "/tailscaled.gz.part");
+	mkdir(TS_DIR, 0755);
+	mkdir(TS_STATE_DIR, 0700);
 	want_on = config_get_bool(CFG_SECTION, "enabled", false);
 	status.state = TS_OFF;
 	pthread_t t;
