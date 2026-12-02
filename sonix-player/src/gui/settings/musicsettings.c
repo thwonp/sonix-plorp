@@ -1262,8 +1262,29 @@ static void build_scan_page(gui_config_t *cfg) {
 // of the track that is playing. Their switches first, the pages further down.
 // ---------------------------------------------------------------------------
 
+// How an artist's records are ordered, only there while Album view is on: the
+// only time an artist's records are listed.
+static lv_obj_t *artist_order_card;
+static lv_obj_t *artist_order_pill[2];
+
+static void artist_order_refresh(void) {
+	bool by_year = library_artist_albums_by_year();
+	settingsrow_pill_active(artist_order_pill[0], !by_year);
+	settingsrow_pill_active(artist_order_pill[1], by_year);
+	lv_obj_set_hidden(artist_order_card, !medialist_album_view());
+}
+
+static void artist_order_cb(lv_event_t *e) {
+	if (player_sheet_drag_active() || switcher_back_drag_active()) {
+		return;
+	}
+	library_set_artist_albums_by_year((int)(intptr_t)lv_event_get_user_data(e) == 1);
+	artist_order_refresh();
+}
+
 static void album_view_cb(lv_event_t *e) {
 	medialist_set_album_view(lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED));
+	artist_order_refresh();
 }
 
 static void album_head_cb(lv_event_t *e) {
@@ -1415,14 +1436,18 @@ static void build_library_page(gui_config_t *cfg) {
 		lv_obj_add_state(coverflow_switch, LV_STATE_CHECKED);
 	}
 
-	// On: an artist is a list of its records. Off: a flat
-	// list of its tracks, with the grouping button in the corner on an
-	// artist's.
+	// On: an artist is a list of its records. Off: a flat list of its tracks.
 	settingsrow_toggle(container, "musicsettings_album_view", &album_view_switch, album_view_cb);
 	option_note(container, "musicsettings_artist_opens_albums_note");
 	if (medialist_album_view()) {
 		lv_obj_add_state(album_view_switch, LV_STATE_CHECKED);
 	}
+	lv_obj_t *order_pills;
+	artist_order_card = settingsrow_pills(container, "musicsettings_artist_albums_order", &order_pills);
+	artist_order_pill[0] = settingsrow_pill(order_pills, "musicsettings_order_az", 0, artist_order_cb);
+	artist_order_pill[1] = settingsrow_pill(order_pills, "musicsettings_order_release_year", 1, artist_order_cb);
+	artist_order_refresh();
+	theme_register_refresh(artist_order_refresh);
 
 	// How an album's own page is laid out: the plain list, or the cover and
 	// what the record is at the top with the tracks under it.

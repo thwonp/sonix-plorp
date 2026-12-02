@@ -33,7 +33,7 @@ This is everything Sonix Plorp can do today on the HiBy **R1**.
 - **Join albums** - tracks of the same album in the same folder become one album, even if the artists are different.
 - **Detect changes** - new tracks are added by themselves when the player starts, when the microSD goes back in, after USB or after Wi-Fi transfer. It can also pick up tracks you retagged.
 - **Alternative album view** - the album opens with its big cover on top, with title, artist, genre and year, and the tracks underneath.
-- **Tapping an artist** can open its albums instead of its tracks.
+- **Tapping an artist** can open its albums instead of its tracks, A-Z or by release year (latest first).
 - **Show artist** under the title in the lists you choose.
 - **Quality badge** under the title: lossy, CD, Hi-Res or DSD.
 - **Track length** beside every track in the lists. A library scanned by an older version shows it after the next full scan.

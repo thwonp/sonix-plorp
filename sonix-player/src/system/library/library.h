@@ -126,6 +126,11 @@ void library_artist_exceptions_free(char **names, int count);
 void library_set_artist_exceptions(const char *const *names, int count);
 
 // [library] join_albums, off by default.
+// [library] artist_albums_by_year (off): an artist's records by release year,
+// latest first (no year last, one year's by name), instead of by name.
+bool library_artist_albums_by_year(void);
+void library_set_artist_albums_by_year(bool on);
+
 bool library_join_albums(void);
 void library_set_join_albums(bool on);
 

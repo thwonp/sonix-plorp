@@ -2764,13 +2764,17 @@ static void list_sql(char *sql, size_t size, const char *select, library_list_t 
 	// qualify is a question for MEDIA_TABLE -- answered off media_artist_ctime_idx,
 	// media_album_artist_ctime_idx or media_genre_sort_idx, once, so the subquery is
 	// a lookup and not a scan.
+	// An artist's by release year when the setting says so, latest first.
 	if (kind == LIBRARY_LIST_ALBUMS && col && value &&
 		(filter == LIBRARY_FILTER_ARTIST || filter == LIBRARY_FILTER_ALBUM_ARTIST || filter == LIBRARY_FILTER_GENRE)) {
+		const char *by_name = list_uses_sortkey(kind) ? "sortkey" : "album COLLATE listorder";
+		bool by_year = filter != LIBRARY_FILTER_GENRE && library_artist_albums_by_year();
 		snprintf(sql, size,
-				 "SELECT %s FROM ALBUM_GROUP_TABLE WHERE album <> ''"
+				 "SELECT %s FROM ALBUM_GROUP_TABLE g WHERE album <> ''"
 				 " AND (album, album_key) IN (SELECT album, album_key FROM MEDIA_TABLE WHERE %s)"
-				 " ORDER BY %s",
-				 select, filter_where(filter), list_uses_sortkey(kind) ? "sortkey" : "album COLLATE listorder");
+				 " ORDER BY %s%s%s",
+				 select, filter_where(filter), by_year ? YEAR_KEY_DOWN(ALBUM_GROUP_YEAR) : "", by_year ? ", " : "",
+				 by_name);
 		return;
 	}
 
@@ -3761,6 +3765,13 @@ void library_set_artist_exceptions(const char *const *names, int count) {
 }
 
 bool library_join_albums(void) { return config_get_bool("library", "join_albums", false); }
+
+bool library_artist_albums_by_year(void) { return config_get_bool("library", "artist_albums_by_year", false); }
+
+void library_set_artist_albums_by_year(bool on) {
+	config_set_bool("library", "artist_albums_by_year", on);
+	config_save();
+}
 
 void library_set_join_albums(bool on) {
 	config_set_bool("library", "join_albums", on);
