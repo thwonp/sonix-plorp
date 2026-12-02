@@ -43,7 +43,6 @@
 #include "src/system/playback/sleeptimer.h"
 #include "src/system/device/power.h"
 #include "src/system/streaming/msrvsync.h"
-#include "src/system/streaming/radio.h"
 #include "src/system/remote/dlna.h"
 #include "src/system/remote/sonixlink.h"
 #include "src/system/net/wifi.h"
@@ -224,12 +223,7 @@ static lv_obj_t *np_play_btn;
 static lv_obj_t *np_play_icon;
 static lv_obj_t *np_repeat_icon;
 
-// Transport widgets. Prev, next and repeat are hidden on a live stream, as the
-// player hides them: they would not do nothing, they would quietly swap the
-// station for a track out of the queue. Prev and next stay for a station from
-// radio.txt, where they move along that list.
-static lv_obj_t *np_prev_btn;
-static lv_obj_t *np_next_btn;
+// Transport widgets.
 static lv_obj_t *np_prev_icon;
 static lv_obj_t *np_next_icon;
 static lv_obj_t *np_star_btn;
@@ -280,13 +274,7 @@ static void refresh_now_playing_card(void) {
 	device_state_t state;
 	device_state_get(&state);
 
-	if (state.live) {
-		// A radio: the station on the first line, what it reports on air on the
-		// second. A live stream has no file, so without this branch the card
-		// shows the no-track text while a station is playing.
-		scrolltext_set(np_title, state.metadata.title);
-		scrolltext_set(np_artist, state.metadata.artist);
-	} else if (state.current_file[0]) {
+	if (state.current_file[0]) {
 		const char *slash = strrchr(state.current_file, '/');
 		scrolltext_set(np_title, state.metadata.title[0] ? state.metadata.title
 														 : (slash ? slash + 1 : state.current_file));
@@ -298,58 +286,21 @@ static void refresh_now_playing_card(void) {
 		scrolltext_set(np_artist, "");
 	}
 
-	// A live stream cannot be paused, so on a radio the button becomes the stop
-	// the player also shows.
-	const lv_image_dsc_t *glyph = state.status == AUDIO_STATUS_PLAYING ? &icon_pause_large : &icon_play_large;
-	if (state.live && state.status == AUDIO_STATUS_PLAYING) {
-		glyph = &icon_stop;
-	}
-	lv_image_set_src(np_play_icon, glyph);
+	lv_image_set_src(np_play_icon,
+					 state.status == AUDIO_STATUS_PLAYING ? &icon_pause_large : &icon_play_large);
 
-	bool station_steps = state.live && radio_can_step();
-
-	// Greyed out and inert while a station connects, as on the player.
-	bool connecting = state.live && radio_is_connecting();
-	lv_obj_t *const transport[] = {np_prev_btn, np_play_btn, np_next_btn};
-	for (size_t i = 0; i < sizeof(transport) / sizeof(transport[0]); i++) {
-		if (!transport[i]) {
-			continue;
-		}
-		if (connecting) {
-			lv_obj_add_state(transport[i], LV_STATE_DISABLED);
-		} else {
-			lv_obj_remove_state(transport[i], LV_STATE_DISABLED);
-		}
-	}
-	lv_obj_t *const only_for_tracks[] = {np_prev_btn, np_next_btn, np_repeat_btn};
-	for (size_t i = 0; i < sizeof(only_for_tracks) / sizeof(only_for_tracks[0]); i++) {
-		if (!only_for_tracks[i]) {
-			continue;
-		}
-		bool steps = station_steps && only_for_tracks[i] != np_repeat_btn;
-		if (state.live && !steps) {
-			lv_obj_set_hidden(only_for_tracks[i], true);
-		} else {
-			lv_obj_set_hidden(only_for_tracks[i], false);
-		}
-	}
-
-	// Must come after the loop above: that loop unhides the repeat button for
-	// everything that is not a stream, books included, so hiding it earlier
-	// would be undone in the same pass.
-	//
 	// On a book the transport is a pair of timed jumps, mirroring the player so
 	// the two places do not disagree about what the same buttons do. prev_cb and
 	// next_cb already route through the player, which knows about books, so only
 	// the glyphs change here.
-	bool book = !state.live && audiobook_is_playing();
+	bool book = audiobook_is_playing();
 	// A podcast is driven like an audiobook -- timed jumps instead of prev/next
 	// track -- but with its own intervals (podcast_skip_*), no repeat mode, and a
 	// star that follows the feed rather than the track. Same dressing as the
 	// player.
 	long long podcast_feed_id = 0;
 	player_current_podcast_feed(&podcast_feed_id, NULL);
-	bool podcast = !state.live && !book && podcastcache_is_episode(state.current_file);
+	bool podcast = !book && podcastcache_is_episode(state.current_file);
 	bool skips = book || podcast;
 	int back = book ? audiobook_skip_back() : podcast ? podcast_skip_back() : 0;
 	int forward = book ? audiobook_skip_forward() : podcast ? podcast_skip_forward() : 0;
@@ -392,18 +343,13 @@ static void refresh_now_playing_card(void) {
 		lv_obj_set_style_bg_color(np_play_btn, theme()->dark ? lv_color_white() : theme()->surface_pressed, 0);
 	}
 
-	// On a radio the star is about the station and lives in the radio database:
-	// there is no file to look up in the music library.
-	radio_station_t station;
 	bool fav;
 	char msrv_tag[16], msrv_id[MSRV_ID_MAX];
-	if (radio_current_station(&station)) {
-		fav = radio_fav_contains(station.uuid);
-	} else if (podcast) {
+	if (podcast) {
 		// On a podcast the star reports whether the feed is followed, exactly as
 		// the player's star does.
 		fav = podcastsubs_is_followed(podcast_feed_id);
-	} else if (!state.live && msrvsync_track_of(state.current_file, msrv_tag, sizeof(msrv_tag), msrv_id, sizeof(msrv_id))) {
+	} else if (msrvsync_track_of(state.current_file, msrv_tag, sizeof(msrv_tag), msrv_id, sizeof(msrv_id))) {
 		// A Jellyfin or Plex track: the server's favourite, as on the player.
 		fav = msrvsync_is_favourite(msrv_tag, msrv_id, NULL);
 	} else {
@@ -863,18 +809,6 @@ static void qp_msrv_fav_done(bool ok, void *user) {
 
 static void star_cb(lv_event_t *e) {
 	(void)e;
-
-	radio_station_t station;
-	if (radio_current_station(&station)) {
-		if (radio_fav_contains(station.uuid)) {
-			radio_fav_remove(station.uuid);
-		} else {
-			radio_fav_add(&station);
-		}
-		refresh_now_playing_card();
-		player_refresh_now_playing();
-		return;
-	}
 
 	// A podcast: the star follows or unfollows the feed, like the player's, and
 	// reads the same source so the two stars cannot disagree.
@@ -1911,7 +1845,7 @@ static void np_card_clicked_cb(lv_event_t *e) {
 
 	device_state_t state;
 	device_state_get(&state);
-	if (!state.live && !state.current_file[0]) {
+	if (!state.current_file[0]) {
 		return; // nothing playing, and no player to show
 	}
 
@@ -2251,7 +2185,6 @@ void quickpanel_init(gui_config_t *cfg) {
 	lv_obj_center(np_repeat_icon);
 
 	lv_obj_t *prev_btn = make_flat_button(transport, 76, prev_cb);
-	np_prev_btn = prev_btn;
 	np_star_icon = NULL; // really created further down, once the star button exists
 	lv_obj_t *prev_icon = lv_image_create(prev_btn);
 	np_prev_icon = prev_icon;
@@ -2272,12 +2205,7 @@ void quickpanel_init(gui_config_t *cfg) {
 	lv_obj_center(np_play_icon);
 
 	lv_obj_t *next_btn = make_flat_button(transport, 76, next_cb);
-	np_next_btn = next_btn;
 	lv_obj_t *next_icon = lv_image_create(next_btn);
-	// The look of the three while a station connects; see the refresh.
-	lv_obj_set_style_opa(prev_btn, LV_OPA_40, LV_STATE_DISABLED);
-	lv_obj_set_style_opa(play_btn, LV_OPA_40, LV_STATE_DISABLED);
-	lv_obj_set_style_opa(next_btn, LV_OPA_40, LV_STATE_DISABLED);
 	np_next_icon = next_icon;
 	lv_image_set_src(next_icon, &icon_skip_forward_large);
 	lv_obj_add_style(next_icon, &theme_style_icon, 0);

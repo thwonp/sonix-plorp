@@ -33,7 +33,6 @@
 #include "src/system/device/adb.h"
 #include "src/system/library/library.h"
 #include "src/system/remote/airplay.h"
-#include "src/system/streaming/radio.h"
 #include "src/system/net/wifi.h"
 #include "src/system/net/wifitransfer.h"
 #include "src/system/bluetooth/bluetooth.h"
@@ -603,14 +602,7 @@ static bool g_bt_parked;
 // is already cached looks exactly like an idle device -- and parking the radio
 // there means the track after that never arrives. What decides is who owns the
 // file being played.
-//
-// radio_is_playing(), not radio_is_active(): a station merely loaded and
-// stopped uses nothing, and counting it as in-use would leave the radio on and
-// the automatic shutdown disabled for the rest of the day after one listen.
 static bool streaming_playback_active(void) {
-	if (radio_is_playing()) {
-		return true;
-	}
 	if (audio_get_status() == AUDIO_STATUS_STOPPED) {
 		return false;
 	}
@@ -625,7 +617,7 @@ static bool streaming_playback_active(void) {
 
 // Whether the network is the point rather than an idle drain: an AirPlay
 // receiver waiting to be found, a DLNA server, a browser halfway through an
-// upload, a station streaming, a server or podcast fetch in flight.
+// upload, a server or podcast fetch in flight.
 //
 // The *_network_wanted() halves matter as much as the downloading ones: between
 // the end of one track and the first bytes of the next there is an HTTPS request
@@ -689,7 +681,7 @@ static bool bluetooth_in_use(void) {
 // user doing something, and switching off under their fingers is not what a
 // shutdown timer is for.
 static bool player_is_busy(bool playing, uint32_t input_idle) {
-	return playing ||							   // a track or a station
+	return playing ||							   // a track
 		   input_idle < POWER_TICK_MS * 4 ||	   // a key just pressed
 		   usbdac_is_active() ||				   // a computer feeding the DAC
 		   usb_storage_active() ||				   // the card exported over USB
@@ -735,7 +727,7 @@ static bool wifi_wanted(void) {
 //
 // The minute runs from the later of two moments: the screen going dark, and the
 // radio falling idle. Running it from the screen alone would make the wait
-// vanish whenever the two do not coincide -- pausing an internet station an hour
+// vanish whenever the two do not coincide -- pausing a streamed track an hour
 // into a dark screen would take the Wi-Fi down on the next pass. The wait exists
 // so that a pause somebody is about to undo does not cost a reassociation.
 static uint32_t g_wifi_idle_since;
@@ -1025,10 +1017,6 @@ void power_shutdown(void) {
 	// player does on its way out: whatever the clock has learned since it was
 	// last set is otherwise lost the moment the power goes.
 	clock_shutdown();
-
-	// The radio database is on the card: close it so its journal is tidied
-	// away before the power goes, rather than left for the next boot to find.
-	radio_store_close();
 
 	// Streamed and downloaded tracks are transient and must not survive a
 	// power cycle: without this the hidden folders carry a gigabyte of files
@@ -1719,18 +1707,13 @@ static void power_timer_cb(lv_timer_t *timer) {
 
 	// 2. music playing keeps resetting the suspend clock (but not the screen
 	//    clock -- the screen still dims while a track plays untouched)
-	// A live stream goes out through audio_external_*, which audio.c's own
-	// status knows nothing about -- so without the second half of this the
-	// automatic shutdown would count a playing radio as an idle device and
-	// switch it off mid-broadcast.
-	//
-	// The Bluetooth receiver is the third of those: the music is on a phone and
-	// comes in over A2DP, so neither of the first two answers says anything
-	// about it. Streaming rather than merely active, because the mode left on
+	// The Bluetooth receiver goes out through audio_external_*, which audio.c's
+	// own status knows nothing about: the music is on a phone and comes in over
+	// A2DP. Streaming rather than merely active, because the mode left on
 	// with the phone paused is exactly the idle state the timer exists for.
 	// The metronome counts as music: a player clicking in a pocket with the
 	// screen dark must not go to sleep under it.
-	bool playing = (audio_get_status() == AUDIO_STATUS_PLAYING) || radio_is_playing() || btreceiver_is_streaming() ||
+	bool playing = (audio_get_status() == AUDIO_STATUS_PLAYING) || btreceiver_is_streaming() ||
 				   metronome_running();
 	if (playing) {
 		g_last_playing_ms = now;

@@ -29,7 +29,6 @@
 #include "src/system/device/power.h"
 #include "src/system/playback/sleeptimer.h"
 #include "src/system/gearboy/gearboy.h"
-#include "src/system/streaming/radio.h"
 #include "src/system/audio/audio.h"
 #include "src/system/audio/readahead.h"
 #include "src/system/playback/audiobook.h"
@@ -192,11 +191,7 @@ static lv_obj_t *cover_panel;
 static lv_obj_t *cover_img;
 static lv_obj_t *cover_placeholder_icon;
 
-// Live mode (internet radio). A stream is not a track: it cannot be paused,
-// skipped or seeked, and it has no position and no length. Rather than leave
-// controls on screen that would do nothing, the ones that make no sense are
-// hidden and the play button becomes a stop button. These are kept so
-// apply_live_mode() can reach them.
+// Transport and chrome the modes below dress differently.
 static lv_obj_t *prev_btn_obj;
 static lv_obj_t *next_btn_obj;
 static lv_obj_t *more_btn_obj;
@@ -214,11 +209,7 @@ static lv_obj_t *below_slider_obj; // the two clocks under the bar
 // when the bar stays up.
 static int badge_top(void) { return BADGE_INSET + (bar_always ? bar_height : 0); }
 
-static lv_obj_t *live_badge;	   // live indicator, top right over the artwork
-static lv_obj_t *podcast_badge;	   // and the podcast one, in the same corner
-static bool live_mode;
-static bool live_transport_hidden; // prev/next taken away on a stream
-static bool live_custom_nav;	   // on a station from a list, where they change station
+static lv_obj_t *podcast_badge; // podcast mark, top right over the artwork
 
 // Audiobook mode. A book is one long file, not a queue of songs: previous and
 // next have nothing to move to, and what a listener wants from those two
@@ -310,11 +301,11 @@ static int cover_box_w, cover_box_h;   // the artwork spans the full screen widt
 //
 // They are two different things because the alternative arrangement is built
 // around a file on the card: the shape of the track comes from decoding it, the
-// colour from its sleeve, and the pill in the corner from tags. A radio station
-// has no length to draw, a stream from a phone has no file to read ahead of,
-// and a streamed track is a cache entry that will be gone tomorrow. So the setting
-// says what the user wants for their music, and `layout_alt_now` says whether
-// what is playing is music of that kind. Everything that draws asks the second.
+// colour from its sleeve, and the pill in the corner from tags. A stream from a
+// phone has no file to read ahead of, and a streamed track is a cache entry
+// that will be gone tomorrow. So the setting says what the user wants for their
+// music, and `layout_alt_now` says whether what is playing is music of that
+// kind. Everything that draws asks the second.
 static player_layout_t layout_choice; // the setting, saved in the config
 static bool layout_alt_now;		// and whether the current source can use it
 static bool layout_studio_now;	// likewise for the third arrangement
@@ -369,130 +360,9 @@ static double view_length;
 // on the plain no-cover panel it is flat, like prev and next.
 static bool chrome_over_cover;
 
-// While a station connects, stop, previous and next are greyed out and do
-// nothing: the connection is on its way, and pulling it down or starting the
-// next one in the middle of it is a tap that only makes the wait longer. The
-// side keys and the control centre ask radio_is_connecting() themselves.
-static bool connecting_shown;
-
-static void apply_connecting(void) {
-	bool connecting = radio_is_connecting();
-	if (connecting == connecting_shown) {
-		return;
-	}
-	connecting_shown = connecting;
-	lv_obj_t *const buttons[] = {play_btn, prev_btn_obj, next_btn_obj};
-	for (size_t i = 0; i < sizeof(buttons) / sizeof(buttons[0]); i++) {
-		if (!buttons[i]) {
-			continue;
-		}
-		if (connecting) {
-			lv_obj_add_state(buttons[i], LV_STATE_DISABLED);
-		} else {
-			lv_obj_remove_state(buttons[i], LV_STATE_DISABLED);
-		}
-	}
-}
-
-// Switches the transport between a track and a live stream. Cheap and
-// idempotent: called from every now-playing refresh, and does nothing at all
-// unless the mode actually changed.
-static void apply_live_mode(bool live) {
-	// Previous and next go away on a stream, playing or stopped: they would
-	// start a local track in place of the station. On a station started from a
-	// list -- radio.txt, a country, a search, the starred -- they stay and move
-	// along that list, and the bearing under the bar says where in it the
-	// station is (see update_queue_position()).
-	bool custom_nav = live && radio_can_step();
-	bool transport_hidden = live && !custom_nav;
-
-	if (live == live_mode && transport_hidden == live_transport_hidden && custom_nav == live_custom_nav &&
-		cover_placeholder_icon) {
-		return;
-	}
-	live_mode = live;
-	live_transport_hidden = transport_hidden;
-	live_custom_nav = custom_nav;
-
-	// A stream has no queue to look at, no length to scrub and no repeat mode
-	// that means anything.
-	//
-	// Repeat/shuffle goes for a reason worth stating: it is not merely useless
-	// on a stream, it is misleading. The mode it cycles belongs to the track
-	// queue, so a tap there would silently change what happens to the music
-	// the radio interrupted.
-	lv_obj_t *const hidden_when_live[] = {more_btn_obj, repeat_btn_obj, progress_slider, elapsed_label,
-										  remaining_label};
-	for (size_t i = 0; i < sizeof(hidden_when_live) / sizeof(hidden_when_live[0]); i++) {
-		if (!hidden_when_live[i]) {
-			continue;
-		}
-		if (live) {
-			lv_obj_set_hidden(hidden_when_live[i], true);
-		} else {
-			lv_obj_set_hidden(hidden_when_live[i], false);
-		}
-	}
-	// The row under the bar stays for a station from a list, for its place in
-	// the list and nothing else.
-	if (below_slider_obj) {
-		if (live && !custom_nav) {
-			lv_obj_set_hidden(below_slider_obj, true);
-		} else {
-			lv_obj_set_hidden(below_slider_obj, false);
-		}
-	}
-
-	// The shape of the track goes with the bar, and comes back only if the
-	// alternative layout is the one up -- it is not in the list above because
-	// that list has no idea which arrangement is on screen, and unhiding it in
-	// the standard one would leave an empty strip under the title.
-	if (wave_box) {
-		if (live || !layout_wave_now) {
-			lv_obj_set_hidden(wave_box, true);
-		} else {
-			lv_obj_set_hidden(wave_box, false);
-		}
-	}
-
-	lv_obj_t *const transport[] = {prev_btn_obj, next_btn_obj};
-	for (size_t i = 0; i < sizeof(transport) / sizeof(transport[0]); i++) {
-		if (!transport[i]) {
-			continue;
-		}
-		if (transport_hidden) {
-			lv_obj_set_hidden(transport[i], true);
-		} else {
-			lv_obj_set_hidden(transport[i], false);
-		}
-	}
-
-	if (live_badge) {
-		if (live) {
-			lv_obj_set_hidden(live_badge, false);
-			lv_obj_move_foreground(live_badge);
-		} else {
-			lv_obj_set_hidden(live_badge, true);
-		}
-	}
-	// The marks share one corner and can never go there together: a live
-	// stream is not a podcast.
-	if (podcast_badge && live) {
-		lv_obj_set_hidden(podcast_badge, true);
-	}
-
-	// A note means "track", a book means a book, and a station with no artwork
-	// gets the radio. Coming back off a stream has to restore whichever of the
-	// first two is right, not assume the note.
-	if (cover_placeholder_icon) {
-		lv_image_set_src(cover_placeholder_icon, live ? &icon_radio_player
-									: (audiobook_mode ? &icon_book_headphones : &icon_music_note));
-	}
-}
-
-// Dresses the player for a book or for a track. Cheap and idempotent, like
-// apply_live_mode(): called from every now-playing refresh and from the poll,
-// and does nothing at all unless the answer changed.
+// Dresses the player for a book or for a track. Cheap and idempotent: called
+// from every now-playing refresh and from the poll, and does nothing at all
+// unless the answer changed.
 static void apply_audiobook_mode(bool book, bool podcast) {
 	// Whether this book is marked up decides what the chapter button does, not
 	// whether it is there. A folder book's files are its chapters.
@@ -584,9 +454,8 @@ static void apply_audiobook_mode(bool book, bool podcast) {
 	// A book with no artwork gets the book and an episode the microphone, not
 	// a musical note -- each the glyph its own page uses, drawn at the size
 	// this one is, which is why the podcast row's 40 px copy is not the one
-	// named here. Only touched when a station is not up: live mode owns this
-	// icon while it is on.
-	if (cover_placeholder_icon && !live_mode) {
+	// named here.
+	if (cover_placeholder_icon) {
 		const lv_image_dsc_t *mark = book ? &icon_book_headphones : podcast ? &icon_podcast_cover : &icon_music_note;
 		lv_image_set_src(cover_placeholder_icon, mark);
 	}
@@ -674,16 +543,15 @@ static void audiobook_seek_by(double delta, const device_state_t *state) {
 // down over an album the next morning. Everything else the transport plays --
 // the card, a media server -- is one thing and gets one timer.
 //
-// Three sources are none of them, and for the same reason: they do not go
-// through the player's transport at all. The radio, the Game Boy and the
-// Bluetooth receiver push their sound out through the external path, and there
-// is no pause to give them -- stopping a station is a disconnection, stopping
-// the emulator is stopping the game, and stopping the receiver is silence in a
-// room where somebody else's phone is still playing. Only the radio ever
-// reports playing here; the other two are written down so that it stays true if
-// they ever start to.
+// Two sources are neither, and for the same reason: they do not go through
+// the player's transport at all. The Game Boy and the Bluetooth receiver push
+// their sound out through the external path, and there is no pause to give
+// them -- stopping the emulator is stopping the game, and stopping the
+// receiver is silence in a room where somebody else's phone is still playing.
+// Neither reports playing here today; they are written down so that it stays
+// true if they ever start to.
 static sleeptimer_kind_t sleeptimer_kind_playing(void) {
-	if (radio_is_active() || gearboy_running() || btreceiver_is_active()) {
+	if (gearboy_running() || btreceiver_is_active()) {
 		return SLEEPTIMER_COUNT;
 	}
 	if (audiobook_is_playing()) {
@@ -704,13 +572,7 @@ static void apply_playback_status(audio_status_t status) {
 	// control in two states. Only the disc under it changes (see
 	// set_over_cover): white over artwork and in the dark theme, dark in the
 	// light theme when there is no cover to stand out against.
-	//
-	// On a live stream there is no pause -- stopping and starting again does
-	// not resume, it reconnects -- so the button says stop while it is on.
-	// Stopped, it goes back to play: the station stays loaded, and pressing
-	// it opens a fresh connection to the same one.
-	lv_image_set_src(play_btn_icon,
-					 live_mode ? (playing ? &icon_stop : &icon_play) : (playing ? &icon_pause : &icon_play));
+	lv_image_set_src(play_btn_icon, playing ? &icon_pause : &icon_play);
 	lv_obj_set_style_image_recolor(play_btn_icon, chrome_accent(), 0);
 	lv_obj_set_style_image_recolor_opa(play_btn_icon, LV_OPA_COVER, 0);
 
@@ -767,21 +629,10 @@ static void apply_playback_status(audio_status_t status) {
 // orders are the same array and the reading is identical.
 //
 // Blank rather than "1/1" when there is nothing to be lost in: a single track,
-// a book (one long file), a stream (no queue at all), or playback that belongs
-// to a phone over DLNA.
+// a book (one long file), or playback that belongs to a phone over DLNA.
 bool player_queue_position(int *position, int *count) {
 	*position = 0;
 	*count = 0;
-	if (live_mode) {
-		int index;
-		int total;
-		if (live_custom_nav && radio_list_position(&index, &total)) {
-			*position = index + 1;
-			*count = total;
-			return true;
-		}
-		return false;
-	}
 	int total = playlist_count();
 	int index = playlist_current_index();
 	if (total <= 1 || index < 0 || audiobook_mode || dlna_owns_playback()) {
@@ -794,17 +645,6 @@ bool player_queue_position(int *position, int *count) {
 
 static void update_queue_position(void) {
 	if (!queue_position_label) {
-		return;
-	}
-
-	if (live_mode) {
-		int index;
-		int count;
-		if (live_custom_nav && radio_list_position(&index, &count)) {
-			lv_label_set_text_fmt(queue_position_label, "%d/%d", index + 1, count);
-		} else {
-			lv_label_set_text(queue_position_label, "");
-		}
 		return;
 	}
 
@@ -1039,9 +879,7 @@ bool player_cover_copy(int size, cover_image_t *out, uint64_t *id) {
 	return true;
 }
 
-// The path whose artwork is currently up. A live stream refreshes its text
-// several times a minute (every new on-air title), and re-decoding the same
-// station icon each time would be pointless work on the UI thread.
+// The path whose artwork is currently up.
 static char cover_shown_path[512];
 
 static void reload_cover(const char *filepath);
@@ -1202,11 +1040,11 @@ static void paint_alt_tint(void) {
 // leaves the player dressed as the wrong thing.
 //
 // Everything that is not a file on the card is somebody else's audio passing
-// through: the radio has no length, Jellyfin, Plex, a podcast and a phone pushing
-// over DLNA all play out of a cache folder that is emptied behind them, and
-// AirPlay does not go through the decoder at all -- during an AirPlay session
-// `current_file` still names whatever local track was loaded last, so it has to
-// be asked separately rather than inferred from the path.
+// through: Jellyfin, Plex, a podcast and a phone pushing over DLNA all play out
+// of a cache folder that is emptied behind them, and AirPlay does not go
+// through the decoder at all -- during an AirPlay session `current_file` still
+// names whatever local track was loaded last, so it has to be asked separately
+// rather than inferred from the path.
 //
 // An audiobook is the one exception that IS a file on the card. It is left out
 // anyway: the page is already dressed as a book -- chapters instead of a queue,
@@ -1215,7 +1053,7 @@ static void paint_alt_tint(void) {
 // speech is a flat stripe, and the nine hours would have to be decoded to find
 // that out.
 static bool playing_local_file(const device_state_t *state) {
-	if (state->live || !state->current_file[0] || audiobook_is_playing()) {
+	if (!state->current_file[0] || audiobook_is_playing()) {
 		return false;
 	}
 	airplay_state_t air;
@@ -2538,20 +2376,20 @@ static void lyrics_bg_prepare(void) {
 
 // Which of the four quality marks belongs to what is playing.
 //
-// Asked of the stream and not of the library, so a radio station and a track
-// still downloading are answered as well as a file that has been indexed.
+// Asked of the stream and not of the library, so a track still downloading is
+// answered as well as a file that has been indexed.
 //
 // A podcast gets none of them. The marks rank an encoding against what music
 // needs, and an episode is speech at whatever bitrate the publisher chose:
 // "lossy" beside it is true and says nothing anyone would act on.
 static const lv_image_dsc_t *studio_quality_mark(const device_state_t *state) {
-	if (!state->live && podcastcache_is_episode(state->current_file)) {
+	if (podcastcache_is_episode(state->current_file)) {
 		return NULL;
 	}
 	if (audio_get_dsd_multiple() > 0) {
 		return &icon_quality_dsd;
 	}
-	if (state->live || audio_stream_is_lossy()) {
+	if (audio_stream_is_lossy()) {
 		return &icon_quality_lossy;
 	}
 	int rate = 0, channels = 0;
@@ -2601,15 +2439,14 @@ static int studio_cover_geometry(int *top_out) {
 	return size;
 }
 
-// The two marks that say where a track comes from -- podcast, and the red
-// one for a live stream -- share the top right corner of the
-// artwork, which in this arrangement is where the ellipsis went. They move
-// down under it and keep its right edge, so the two read as one column.
+// The podcast mark sits in the top right corner of the artwork, which in this
+// arrangement is where the ellipsis went. It moves down under it and keeps its
+// right edge.
 //
 // `parent` of NULL leaves them where they are and only re-places them, which
 // is what studio_place() wants on a relayout.
 static void studio_badges_move(lv_obj_t *parent, int y) {
-	lv_obj_t *const marks[] = {live_badge, podcast_badge};
+	lv_obj_t *const marks[] = {podcast_badge};
 	for (size_t i = 0; i < sizeof(marks) / sizeof(marks[0]); i++) {
 		if (!marks[i]) {
 			continue;
@@ -2683,7 +2520,7 @@ static void studio_refresh_cover(void) {
 	}
 	if (studio_empty_icon) {
 		// The same mark the full-width cover panel stands in with: the note, the
-		// headphones for a book, the aerial for a station.
+		// headphones for a book, the microphone for an episode.
 		lv_image_set_src(studio_empty_icon, lv_image_get_src(cover_placeholder_icon));
 		lv_obj_set_style_image_recolor(studio_empty_icon, theme()->text_secondary, 0);
 	}
@@ -2781,7 +2618,7 @@ static void studio_take_back(void) {
 		}
 		// The marks go back to the corner of the artwork they share with every
 		// other arrangement.
-		lv_obj_t *const marks[] = {live_badge, podcast_badge};
+		lv_obj_t *const marks[] = {podcast_badge};
 		for (size_t i = 0; i < sizeof(marks) / sizeof(marks[0]); i++) {
 			if (marks[i]) {
 				lv_obj_set_parent(marks[i], cover_panel);
@@ -2826,7 +2663,7 @@ static void studio_put(void) {
 
 	// The line under the sleeve is the same label the standard arrangement
 	// keeps beside the artist -- it already knows how to say "16/44.1 FLAC",
-	// "320 kbps MP3" and "DSD256", a station included. Moved, not copied.
+	// "320 kbps MP3" and "DSD256". Moved, not copied.
 	if (format_label) {
 		lv_obj_set_parent(format_label, studio_quality);
 		lv_obj_set_hidden(format_label, false);
@@ -3009,15 +2846,15 @@ static void apply_layout(void) {
 // Decides which arrangement the thing now playing gets, and moves the pieces
 // only if the answer changed.
 //
-// Called from every now-playing refresh and from the live-mode watch in the
-// poll, which is what makes the arrangement follow the source instead of being
-// settled once at startup. It has to run on the way out of a stream as well as
-// on the way in, or the ordinary progress bar is left behind on top of the
+// Called from every now-playing refresh and from the poll, which is what makes
+// the arrangement follow the source instead of being settled once at startup.
+// It has to run on the way out of a source as well as on the way in, or the
+// ordinary progress bar is left behind on top of the
 // waveform: the bar's parent, size and transparency are decided here and
 // nowhere else.
 static void update_layout(const device_state_t *state) {
 	// Studio only wants a picture and a name, and takes whatever is playing:
-	// a file, a server track, a podcast, a book, a station.
+	// a file, a server track, a podcast, a book.
 	bool local = playing_local_file(state);
 	bool lyrics = lyrics_wanted && local;
 	bool studio = layout_choice == PLAYER_LAYOUT_STUDIO;
@@ -3231,7 +3068,7 @@ static void cover_request_size(int *w, int *h) {
 // then. Only with the screen on: with it off nobody sees the cover arrive, and
 // the decode would be battery spent on a guess.
 static void prefetch_next_cover(void) {
-	if (!power_screen_is_on() || live_mode) {
+	if (!power_screen_is_on()) {
 		return;
 	}
 	char next[512];
@@ -3390,7 +3227,7 @@ static void apply_cover_result(void) {
 	if (has_cover) {
 		// What is now on screen, so the next track can be asked whether its
 		// artwork is this same picture. Usually known already; when it is not
-		// -- the first cover after the player opens, a station's icon -- the
+		// -- the first cover after the player opens -- the
 		// loader is asked, because working the id out reads the file and this
 		// is the interface thread.
 		cover_shown_id = cover_incoming_id;
@@ -3543,8 +3380,6 @@ static void refresh_now_playing(void) {
 	device_state_t state;
 	device_state_get(&state);
 
-	apply_live_mode(state.live);
-	apply_connecting();
 	// Before anything is drawn: which arrangement this source gets decides
 	// where the title goes and what colour everything is.
 	update_layout(&state);
@@ -3552,25 +3387,7 @@ static void refresh_now_playing(void) {
 	// would have to be cleared on every route by which the track can change,
 	// and the first one forgotten leaves the player dressed as a podcast over
 	// a song.
-	apply_audiobook_mode(!state.live && audiobook_is_playing(),
-						 !state.live && podcastcache_is_episode(state.current_file));
-
-	if (state.live) {
-		// The station on top, what it says is on air underneath -- the same
-		// two lines as a track, carrying the two things a radio knows.
-		scrolltext_set(song_title_label, state.metadata.title);
-		scrolltext_set(song_artist_label, state.metadata.artist);
-		lyrics_head_sync();
-		alt_pills_sync();
-
-		update_fav_button();
-		update_format_label(&state);
-
-		// The artwork is the station's own icon, downloaded when it started.
-		// An empty path simply leaves the radio placeholder up.
-		refresh_cover(state.live_cover);
-		return;
-	}
+	apply_audiobook_mode(audiobook_is_playing(), podcastcache_is_episode(state.current_file));
 
 	const char *file = state.current_file;
 	const char *slash = strrchr(file, '/');
@@ -3591,25 +3408,6 @@ static void refresh_now_playing(void) {
 	refresh_cover(file);
 }
 
-// The parts of the now-playing display a live stream changes while it runs:
-// the station name (the stream's own name arrives with the connection), what
-// is on air (an ICY title, every few minutes), the bitrate, and the artwork
-// once the icon has been downloaded. Deliberately not a full
-// refresh_now_playing(): that throws the decoded cover away and asks for it
-// again, which for a station whose icon has not changed is work for nothing.
-static void refresh_live_texts(const device_state_t *state) {
-	scrolltext_set(song_title_label, state->metadata.title);
-	scrolltext_set(song_artist_label, state->metadata.artist);
-	lyrics_head_sync();
-	alt_pills_sync();
-	update_fav_button();
-	update_format_label(state);
-
-	if (strcmp(cover_shown_path, state->live_cover) != 0) {
-		refresh_cover(state->live_cover);
-	}
-}
-
 // The mirror of the server's favourites has arrived, so the star may need to
 // change face. It comes from the msrvsync worker, hence the bounce onto the
 // UI thread.
@@ -3627,7 +3425,7 @@ static void msrv_favorites_changed(void) { gui_post(fav_refresh_async, NULL); }
 static bool current_msrv_track(char *tag, size_t tag_size, char *id, size_t id_size) {
 	device_state_t state;
 	device_state_get(&state);
-	return !state.live && msrvsync_track_of(state.current_file, tag, tag_size, id, id_size);
+	return msrvsync_track_of(state.current_file, tag, tag_size, id, id_size);
 }
 
 
@@ -3638,7 +3436,7 @@ static bool current_msrv_track(char *tag, size_t tag_size, char *id, size_t id_s
 static bool podcast_current_feed(long long *id_out, podcast_feed_t *feed_out) {
 	device_state_t state;
 	device_state_get(&state);
-	if (state.live || !state.current_file[0]) {
+	if (!state.current_file[0]) {
 		return false;
 	}
 	long long id = 0;
@@ -3675,13 +3473,10 @@ bool player_current_podcast_feed(long long *id_out, podcast_feed_t *feed_out) {
 	return podcast_current_feed(id_out, feed_out);
 }
 
-// The podcast mark, top right, when what is playing is an episode. Same place
-// and same purpose as the live badge for radio: say where the music comes from
-// without taking space from anything else.
+// The podcast mark, top right, when what is playing is an episode: says where
+// the sound comes from without taking space from anything else.
 static void update_source_badge(void) {
-	// The marks share one corner and can never appear together, so a live
-	// stream keeps the podcast mark hidden.
-	bool from_podcast = !live_mode && current_podcast_episode();
+	bool from_podcast = current_podcast_episode();
 
 	if (podcast_badge) {
 		if (from_podcast) {
@@ -3700,16 +3495,10 @@ static void update_fav_button(void) {
 		return;
 	}
 
-	// A station is starred in the radio favourites, not the music library:
-	// there is no file to put in the database, and the list the star feeds is
-	// the one on the Radio page.
-	radio_station_t station;
 	bool starred = false;
 	long long feed_id = 0;
 	char msrv_tag[16], msrv_id[MSRV_ID_MAX];
-	if (radio_current_station(&station)) {
-		starred = radio_fav_contains(station.uuid);
-	} else if (podcast_current_feed(&feed_id, NULL)) {
+	if (podcast_current_feed(&feed_id, NULL)) {
 		// On a podcast the star does not mark a liked track: it follows the
 		// podcast, so it turns up in the followed list without searching. The
 		// list is on the card, so the answer is immediate and nothing has to
@@ -3770,17 +3559,6 @@ static void msrv_fav_done(bool ok, void *user) {
 static void fav_btn_event_cb(lv_event_t *e) {
 	(void)e;
 
-	radio_station_t station;
-	if (radio_current_station(&station)) {
-		if (radio_fav_contains(station.uuid)) {
-			radio_fav_remove(station.uuid);
-		} else {
-			radio_fav_add(&station);
-		}
-		update_fav_button();
-		return;
-	}
-
 	// A podcast: the star follows or unfollows it. Written to the card at
 	// once, so switching the player off a moment later does not lose it.
 	long long feed_id = 0;
@@ -3836,25 +3614,6 @@ static void update_format_label(const device_state_t *state) {
 		return;
 	}
 
-	if (state->live) {
-		// A lossy station is quoted by its bitrate, a lossless one by depth and
-		// rate like a track from the card ("16/44.1 FLAC"). The codec is the
-		// decoder's, not the directory's claim. Nothing at all until the first
-		// frame has been decoded.
-		radio_now_t now;
-		radio_get_now(&now);
-		if (now.bits > 0 && now.sample_rate > 0 && now.codec[0]) {
-			lv_label_set_text_fmt(format_label, "%d/%g %s", now.bits, now.sample_rate / 1000.0, now.codec);
-		} else if (now.bitrate > 0) {
-			lv_label_set_text_fmt(format_label, "%d kbps %s", now.bitrate, now.codec[0] ? now.codec : "MP3");
-		} else if (now.codec[0]) {
-			lv_label_set_text(format_label, now.codec);
-		} else {
-			lv_label_set_text(format_label, "");
-		}
-		return;
-	}
-
 	if (state->stream_sample_rate <= 0 || !state->current_file[0]) {
 		lv_label_set_text(format_label, "");
 		return;
@@ -3898,8 +3657,7 @@ static void update_format_label(const device_state_t *state) {
 
 	// A lossy format has no bit depth of its own: "16/44.1 MP3" describes the
 	// PCM leaving the decoder, not the file, and is equally true of a 96 kbps
-	// MP3 and a 320 kbps one. What an MP3, an AAC or an Opus is -- exactly as
-	// for a radio station -- is its bitrate.
+	// MP3 and a 320 kbps one. What an MP3, an AAC or an Opus is is its bitrate.
 	if (audio_stream_is_lossy()) {
 		// The nominal figure first, the one written in the file. It is the
 		// only one showable on a streamed track: the cache file is still
@@ -4102,38 +3860,12 @@ static void update_progress(void) {
 	device_state_t state;
 	device_state_get(&state);
 
-	// The live source moves under the player: the station's own name comes
-	// with the connection, the on-air title arrives later and keeps changing,
-	// the artwork lands when its download finishes -- and the whole thing
-	// ends by itself when a station drops for good. None of that goes through
-	// a track change, so it is followed here.
-	{
-		static bool was_live;
-		static unsigned last_serial;
-		unsigned serial = radio_now_serial();
-
-		if (state.live != was_live) {
-			was_live = state.live;
-			last_serial = serial;
-			// In or out of live: the whole display changes hands.
-			refresh_now_playing();
-			device_state_get(&state);
-		} else if (state.live && serial != last_serial) {
-			last_serial = serial;
-			refresh_live_texts(&state);
-		}
-	}
-
 	// Asked on every poll and not only at a track change, for the routes that
 	// are not one: a phone claiming the output over AirPlay does not change the
 	// track -- it takes the DAC away under the one that is loaded -- and the
 	// answer here has to follow it. Two string compares and a struct copy,
 	// twice a second.
 	update_layout(&state);
-	// Likewise the transport: radio.txt can be reloaded under a station, which
-	// decides whether previous and next are there for it.
-	apply_live_mode(state.live);
-	apply_connecting();
 
 	// The bar itself is set by set_progress_label() below, which knows
 	// whether it stands for the file or for the chapter.
@@ -4151,7 +3883,7 @@ static void update_progress(void) {
 
 	set_progress_label(state.progress_current_secs, current_total_length);
 	wave_refresh(cover_shown_path, state.progress_current_secs);
-	if (state.status == AUDIO_STATUS_PLAYING && !state.live) {
+	if (state.status == AUDIO_STATUS_PLAYING) {
 		device_state_read_ahead(state.progress_current_secs, state.progress_total_secs);
 	}
 	lyrics_request(&state);
@@ -4163,16 +3895,14 @@ static void update_progress(void) {
 	// time -- a flag raised at start would have to be cleared on every route
 	// by which the track can change, and the first one forgotten leaves the
 	// player dressed as a podcast over a song.
-	apply_audiobook_mode(!state.live && audiobook_is_playing(),
-						 !state.live && podcastcache_is_episode(state.current_file));
+	apply_audiobook_mode(audiobook_is_playing(), podcastcache_is_episode(state.current_file));
 	update_format_label(&state); // the rate/bits settle shortly after the start
 
 	// The status LED follows playback promptly from here (the battery poll
 	// only comes round once a minute). Only writes when the colour changes.
 	// A podcast lights purple instead of the sample-rate colour.
 	led_update_playback(state.status == AUDIO_STATUS_PLAYING, state.stream_sample_rate,
-						!state.live && podcastcache_is_episode(state.current_file),
-						!state.live && audio_get_dsd_multiple() > 0);
+						podcastcache_is_episode(state.current_file), audio_get_dsd_multiple() > 0);
 
 	// Where the book got to. Not the same thing as "remember track" below and
 	// not subject to its switch: that setting is about which track comes back
@@ -4181,7 +3911,7 @@ static void update_progress(void) {
 	// and turning it off would make the feature meaningless. Throttled inside
 	// audiobook_note_position(); forced whenever playback stops or pauses, so
 	// a shutdown loses at most a few seconds.
-	if (!state.live && audiobook_mode) {
+	if (audiobook_mode) {
 		bool stopped_itself = audiobook_auto_stop(&state);
 
 		static audio_status_t book_last_status = AUDIO_STATUS_STOPPED;
@@ -4198,7 +3928,7 @@ static void update_progress(void) {
 	// Where a podcast episode got to, kept per episode in the same spirit:
 	// throttled inside podcaststate_note(), forced when the playback state
 	// changes.
-	if (!state.live && podcastcache_is_episode(state.current_file)) {
+	if (podcastcache_is_episode(state.current_file)) {
 		static audio_status_t episode_last_status = AUDIO_STATUS_STOPPED;
 		bool episode_changed = state.status != episode_last_status;
 		episode_last_status = state.status;
@@ -4226,22 +3956,6 @@ static void update_progress(void) {
 static void play_btn_event_cb(lv_event_t *e) {
 	(void)e;
 
-	// A live stream has no position to come back to, so this is a stop, not a
-	// pause: the connection goes, the station stays on screen, and pressing
-	// play again reconnects to it. Not while it is still connecting.
-	if (radio_is_active()) {
-		if (radio_is_connecting()) {
-			return;
-		}
-		if (radio_is_playing()) {
-			radio_stop();
-		} else {
-			radio_resume();
-		}
-		player_refresh_now_playing();
-		return;
-	}
-
 	audio_status_t new_status = device_state_toggle_play_pause();
 	apply_playback_status(new_status); // optimistic UI update; next poll reconciles against the real status
 }
@@ -4253,28 +3967,7 @@ static void play_btn_event_cb(lv_event_t *e) {
 // the same buttons cannot mean two different things in the two places. (The
 // physical side keys stay episode changes on a podcast: see
 // player_key_prev/next.)
-// Previous and next on a stream. True when the press was the stream's: it
-// changed station along the list the station came from, or there was nowhere
-// to go, or the station is still connecting (see apply_connecting()), and it
-// did nothing. False when no station is loaded and the press is the queue's.
-static bool live_step(int step) {
-	if (!radio_is_active()) {
-		return false;
-	}
-	if (radio_is_connecting()) {
-		return true;
-	}
-	if (radio_step(step)) {
-		refresh_now_playing();
-	}
-	return true;
-}
-
 void player_screen_prev(void) {
-	if (live_step(-1)) {
-		return;
-	}
-
 	device_state_t state;
 	device_state_get(&state);
 
@@ -4303,10 +3996,6 @@ void player_screen_prev(void) {
 }
 
 void player_screen_next(void) {
-	if (live_step(1)) {
-		return;
-	}
-
 	if (audiobook_mode || podcast_mode) {
 		device_state_t state;
 		device_state_get(&state);
@@ -4343,10 +4032,6 @@ void player_key_play_pause(void) {
 }
 
 void player_key_next(void) {
-	if (live_step(1)) {
-		return;
-	}
-
 	// On a track coming from DLNA, "next" is a question for the phone: the
 	// queue is its own.
 	if (dlna_owns_playback()) {
@@ -4375,10 +4060,6 @@ void player_key_next(void) {
 }
 
 void player_key_prev(void) {
-	if (live_step(-1)) {
-		return;
-	}
-
 	device_state_t state;
 	device_state_get(&state);
 
@@ -4572,9 +4253,8 @@ void player_play_file(const char *filepath) {
 }
 
 // audio_pause() rather than device_state_toggle_play_pause(): this is a pause,
-// not a toggle, and the toggle would start a stopped radio station playing
-// again. The button glyph is corrected here rather than left to the next poll
-// because half a second of a pause button over a paused track reads as a
+// not a toggle. The button glyph is corrected here rather than left to the next
+// poll because half a second of a pause button over a paused track reads as a
 // control that did not take.
 player_layout_t player_layout_get(void) { return layout_choice; }
 
@@ -4598,9 +4278,9 @@ void player_layout_set(player_layout_t layout) {
 	config_set_int("screen", "player_layout_alt", (int)layout);
 	config_save();
 
-	// Not apply_layout() directly: choosing Alternative while a radio station
-	// is on must not put the alternative arrangement up. What the setting does
-	// is change the answer update_layout() will give, so it is asked again.
+	// Not apply_layout() directly: choosing Alternative while a stream or a
+	// book is on must not put the alternative arrangement up. What the setting
+	// does is change the answer update_layout() will give, so it is asked again.
 	device_state_t state;
 	device_state_get(&state);
 	update_layout(&state);
@@ -4654,7 +4334,7 @@ void player_refresh_artist(void) {
 	}
 	device_state_t state;
 	device_state_get(&state);
-	if (state.live || !state.current_file[0]) {
+	if (!state.current_file[0]) {
 		return;
 	}
 	scrolltext_set(song_artist_label, metadata_shown_artist(&state.metadata));
@@ -4776,7 +4456,7 @@ void player_set_statusbar_always(bool on) {
 	// The marks in the artwork's corner, and everything lined up with the
 	// chevron, follow it down or back up.
 	if (!studio_up) {
-		lv_obj_t *const marks[] = {live_badge, podcast_badge};
+		lv_obj_t *const marks[] = {podcast_badge};
 		for (size_t i = 0; i < sizeof(marks) / sizeof(marks[0]); i++) {
 			if (marks[i]) {
 				lv_obj_align(marks[i], LV_ALIGN_TOP_RIGHT, -BADGE_INSET, badge_top());
@@ -5435,25 +5115,8 @@ void player_init(gui_config_t *cfg) {
 	lv_obj_set_style_pad_all(cover_panel, 0, 0);
 	lv_obj_set_scrollable(cover_panel, false);
 
-	// The live badge, top right over the artwork: the one thing that has to be
-	// legible at a glance is that this is not a file being played but a
-	// broadcast going past. Red because that is what a live indicator is, and
-	// deliberately not the accent colour -- it says something about the
-	// stream, not about the theme.
-	live_badge = lv_label_create(cover_panel);
-	lv_label_set_text(live_badge, tr("player_live"));
-	lv_obj_set_style_text_font(live_badge, &font_ui_18, 0);
-	lv_obj_set_style_text_color(live_badge, lv_color_white(), 0);
-	lv_obj_set_style_bg_color(live_badge, lv_color_make(224, 27, 36), 0); // Adwaita red
-	lv_obj_set_style_bg_opa(live_badge, LV_OPA_COVER, 0);
-	lv_obj_set_style_radius(live_badge, 6, 0);
-	lv_obj_set_style_pad_hor(live_badge, 10, 0);
-	lv_obj_set_style_pad_ver(live_badge, 5, 0);
-	lv_obj_align(live_badge, LV_ALIGN_TOP_RIGHT, -BADGE_INSET, badge_top());
-	lv_obj_set_hidden(live_badge, true);
-
-	// The podcast mark, in the same corner and for the same reason: say where
-	// what is playing comes from. It is not recoloured (theme_style_icon would
+	// The podcast mark, top right over the artwork: says where what is playing
+	// comes from. It is not recoloured (theme_style_icon would
 	// turn it into a solid square). update_source_badge() decides whether it
 	// shows.
 	podcast_badge = lv_image_create(cover_panel);

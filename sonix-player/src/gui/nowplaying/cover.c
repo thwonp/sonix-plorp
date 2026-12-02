@@ -1885,7 +1885,7 @@ static bool thumb_db_prepare_schema(sqlite3 *db) {
 					 // connection, which browsing one big folder fills and
 					 // keeps filled for the rest of the session. Every other
 					 // database in the player (library, audiobooks,
-					 // subscriptions, radio) asks for 64 to 256 kB.
+					 // subscriptions) asks for 64 to 256 kB.
 					 "PRAGMA cache_size=-256;"
 					 "CREATE TABLE IF NOT EXISTS thumbs("
 					 " key TEXT PRIMARY KEY,"

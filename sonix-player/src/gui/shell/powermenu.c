@@ -20,7 +20,6 @@
 #include "src/system/streaming/msrvcache.h"
 #include "src/system/streaming/podcastcache.h"
 #include "src/system/remote/dlna.h"
-#include "src/system/streaming/radio.h"
 
 // ---------------------------------------------------------------------------
 // The power menu, iOS-style: two slide-to-confirm pills over a near-opaque
@@ -104,7 +103,6 @@ static void do_reboot(void) {
 	printf("power: rebooting\n");
 	device_state_remember_flush();
 	clock_shutdown();
-	radio_store_close();
 	msrvcache_clear_on_exit();
 	podcastcache_clear_on_exit();
 	dlna_clear_on_exit();

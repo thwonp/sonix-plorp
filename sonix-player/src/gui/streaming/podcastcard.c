@@ -359,7 +359,7 @@ static long long now_episode;
 static bool now_read(bool *playing) {
 	static device_state_t state;
 	device_state_get(&state);
-	if (state.live || state.status == AUDIO_STATUS_STOPPED || !podcastcache_is_episode(state.current_file)) {
+	if (state.status == AUDIO_STATUS_STOPPED || !podcastcache_is_episode(state.current_file)) {
 		now_path[0] = '\0';
 		now_episode = 0;
 		return false;

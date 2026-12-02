@@ -11,7 +11,6 @@
 #include "src/system/playback/audiobook.h"
 #include "src/system/streaming/msrvsync.h"
 #include "src/system/streaming/podcastcache.h"
-#include "src/system/streaming/radio.h"
 
 #define TICK_MS 1000
 
@@ -83,7 +82,7 @@ static void tick_cb(lv_timer_t *timer) {
 	bool playing = audio_get_status() == AUDIO_STATUS_PLAYING;
 	double position = 0.0, duration = 0.0;
 	audio_get_progress(&position, &duration);
-	bool skip = radio_is_active() || audiobook_is_playing() || podcastcache_is_episode(file);
+	bool skip = audiobook_is_playing() || podcastcache_is_episode(file);
 
 	double t = boot_seconds();
 	bool same = play.file[0] && strcmp(play.file, file) == 0;

@@ -9,7 +9,6 @@
 #include "src/system/audio/audio.h"
 #include "src/system/core/respath.h"
 #include "src/system/decode/stb_vorbis_decl.h"
-#include "src/system/streaming/radio.h"
 
 #define SOUND_DIR SONIX_RESOURCE_DIR "/gui/flappybird/sounds"
 
@@ -119,10 +118,10 @@ static int load_all(void) {
 	return loaded;
 }
 
-// Loads the sounds, takes the output from music and radio, then mixes. Paced by
+// Loads the sounds, takes the output from music, then mixes. Paced by
 // the PCM: every write blocks until there is room, so the loop runs at the rate
 // the DAC plays. All of it off the interface thread: decoding five Ogg files
-// and stopping a radio stream take long enough to be seen as a freeze.
+// takes long enough to be seen as a freeze.
 static void *mixer_main(void *unused) {
 	(void)unused;
 	int loaded = load_all();
@@ -132,9 +131,6 @@ static void *mixer_main(void *unused) {
 	}
 
 	audio_stop();
-	if (radio_is_playing()) {
-		radio_stop();
-	}
 
 	if (stop_flag || !audio_external_begin_latency(RATE, 2, 16, BUFFER_MS)) {
 		if (!stop_flag) {

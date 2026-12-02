@@ -74,7 +74,7 @@
 // page" here means asking for the same list with a higher limit.
 //
 // A podcast's episodes go up to the catalogue's own maximum per request, 1000.
-// Search results and the chart stop at four pages, like the radio stations.
+// Search results and the chart stop at four pages.
 // The arrays are static and sized for the larger of the two; their pages only
 // take memory once entries are written into them.
 #define PODCAST_MAX_HELD PODCASTPAGE_FEED_MAX
@@ -337,8 +337,8 @@ static lv_obj_t *list_empty;
 // done.
 static job_kind_t list_kind;
 
-// Paging, as in the radio: the last request came back full to the limit, so
-// there may be more -- and one request at a time.
+// Paging: the last request came back full to the limit, so there may be more
+// -- and one request at a time.
 static bool page_more;
 static bool page_loading;
 static int list_count;
@@ -1373,10 +1373,10 @@ static void run_ex(const job_t *job, bool root) {
 
 static void run(const job_t *job) { run_ex(job, false); }
 
-// A higher limit when the scroll comes near the bottom: like the radio, except
-// the catalogue has no offset, so the same request is made again asking for one
-// more page. No veil and no history -- it is the SAME list continuing (inflight
-// deliberately stays off), and the rows already there stay usable meanwhile.
+// A higher limit when the scroll comes near the bottom. The catalogue has no
+// offset, so the same request is made again asking for one more page. No veil
+// and no history -- it is the SAME list continuing (inflight deliberately stays
+// off), and the rows already there stay usable meanwhile.
 static void maybe_load_more(void) {
 	if (page_loading || !page_more) {
 		return;
@@ -2790,7 +2790,7 @@ void podcastpage_play_entry(const podcastlist_entry_t *entry) {
 static bool entry_is_now(const podcastlist_entry_t *entry) {
 	static device_state_t now;
 	device_state_get(&now);
-	if (now.live || now.status == AUDIO_STATUS_STOPPED || !podcastcache_is_episode(now.current_file)) {
+	if (now.status == AUDIO_STATUS_STOPPED || !podcastcache_is_episode(now.current_file)) {
 		return false;
 	}
 	if (entry->path[0] && strcmp(entry->path, now.current_file) == 0) {
@@ -3152,7 +3152,7 @@ static void refresh_listening(void) {
 
 	static device_state_t now;
 	device_state_get(&now);
-	bool playing_one = home && !now.live && now.status != AUDIO_STATUS_STOPPED && podcastcache_is_episode(now.current_file);
+	bool playing_one = home && now.status != AUDIO_STATUS_STOPPED && podcastcache_is_episode(now.current_file);
 	static char now_id_path[512];
 	static long long now_id;
 	if (playing_one) {
@@ -3220,7 +3220,7 @@ static void listen_tick(void) {
 	}
 	static device_state_t now;
 	device_state_get(&now);
-	bool playing_one = listen_home() && !now.live && now.status != AUDIO_STATUS_STOPPED &&
+	bool playing_one = listen_home() && now.status != AUDIO_STATUS_STOPPED &&
 					   podcastcache_is_episode(now.current_file);
 	if (strcmp(playing_one ? now.current_file : "", listen_now_path) != 0) {
 		refresh_listening();
@@ -4114,7 +4114,7 @@ static void states_follow(void) {
 }
 
 // The Wi-Fi can be switched on while this page is already open, so the page
-// follows it once a second, as the radio hub does; otherwise the notice stays
+// follows it once a second; otherwise the notice stays
 // up until the section is left and entered again.
 static void wifi_watch_cb(lv_timer_t *timer) {
 	(void)timer;
@@ -4451,7 +4451,7 @@ static void timeline_row_cb(lv_event_t *e) {
 	// The episode in the player: there, at once.
 	static device_state_t now;
 	device_state_get(&now);
-	bool loaded = !now.live && now.status != AUDIO_STATUS_STOPPED && podcastcache_is_episode(now.current_file) &&
+	bool loaded = now.status != AUDIO_STATUS_STOPPED && podcastcache_is_episode(now.current_file) &&
 				  ((ep->path[0] && strcmp(ep->path, now.current_file) == 0) ||
 				   (ep->episode_id > 0 && podcastcache_episode_id(now.current_file) == ep->episode_id));
 	if (loaded) {

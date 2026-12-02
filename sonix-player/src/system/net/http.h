@@ -12,21 +12,18 @@
 // is missing an https:// URL fails with a reason the user can act on, and
 // everything http:// carries on working.
 //
-// A growing share of the stations in the radio directory are https-only.
-//
 // Two shapes of request:
 //
 //   http_get()         a whole small response into memory -- the API's JSON.
-//   http_stream_open() headers read, body left on the socket -- a radio
-//                      stream, which never ends and must not be buffered.
+//   http_stream_open() headers read, body left on the socket -- a download
+//                      too big to hold in memory.
 //
 // Everything blocks, so nothing here may be called from the UI thread. Both
 // calls take a timeout in seconds that bounds the connect and every read, so a
 // server that accepts the connection and then says nothing cannot wedge the
-// caller's thread forever -- which is exactly what a dead radio station does.
+// caller's thread forever.
 
-// What the server is told this client is. radio-browser.info asks for a
-// descriptive agent of the form appname/version.
+// What the server is told this client is, in the usual appname/version form.
 #define HTTP_USER_AGENT "SonixPlorp/0.1"
 
 // Fetches `url` into a freshly malloc'd, NUL-terminated buffer. The caller
@@ -43,7 +40,7 @@
 #define HTTP_MAX_REDIRECTS 10
 bool http_get(const char *url, char **out, size_t *out_len, size_t limit, int timeout_secs);
 
-// The same, for callers talking to an API rather than a radio station.
+// The same, with headers and the error body when an API needs them.
 //
 //   extra_headers   lines already terminated with "\r\n", one per header, or
 //                   NULL.
@@ -55,14 +52,6 @@ bool http_get(const char *url, char **out, size_t *out_len, size_t limit, int ti
 bool http_get_ex(const char *url, const char *extra_headers, bool want_error_body, char **out, size_t *out_len,
 				 size_t limit, int timeout_secs, int *status_out);
 
-// Where the request ended up, which is not always where it started: radio CDNs
-// answer an HLS manifest with a 302 to an edge (msvdn.net does it every
-// session), and the relative URLs inside the manifest resolve against the edge,
-// not the requested host. After a successful http_get()/http_request() this
-// holds the URL of the last hop -- per thread, like http_last_error(), and
-// overwritten by the next request on the same thread, so copy it immediately.
-const char *http_last_final_url(void);
-
 // ---------------------------------------------------------------------------
 // Requests that are not GET
 //
@@ -71,9 +60,9 @@ const char *http_last_final_url(void);
 // with no body.
 //
 // That last point is why a dedicated flag exists. Everywhere else in the player
-// a 200 with no body is a failure -- a radio station that accepts the
-// connection and sends nothing is broken, and treating it as success would hand
-// the decoder an empty buffer. But 204 is the right answer to removing a
+// a 200 with no body is a failure -- a server that accepts the connection and
+// sends nothing is broken, and treating it as success would hand the caller an
+// empty buffer. But 204 is the right answer to removing a
 // favourite, and the caller must be able to say so without changing behaviour
 // for everyone else.
 typedef struct {
@@ -140,12 +129,9 @@ typedef struct {
 
 	// From the response headers, when the server sent them.
 	char content_type[64]; // e.g. "audio/mpeg"
-	char icy_name[128];	   // the station's own name for itself
-	char icy_genre[128];
-	int icy_metaint; // bytes of audio between metadata blocks, 0 when none
 
-	// Content-Length, or 0 when the server does not send it -- always the case
-	// for a radio station, and almost never for a downloaded file.
+	// Content-Length, or 0 when the server does not send it -- almost never
+	// for a downloaded file.
 	long content_length;
 
 	// Body bytes already read while parsing the headers. The first read has
@@ -154,32 +140,19 @@ typedef struct {
 	// This MUST be at least as big as the buffer the header parser reads
 	// into: one TCP segment can carry the headers and several kilobytes of
 	// body, and a lead buffer too small to hold the overshoot loses those
-	// bytes. On a radio stream that loses an ICY block boundary -- the
-	// metadata counter desynchronises and the decoder is handed metadata as if
-	// it were audio.
+	// bytes.
 	char lead[HTTP_HEADER_BUFFER];
 	int lead_len;
 	int lead_pos;
-
-	// Where the ICY metadata counter is within the current block. Only
-	// meaningful when icy_metaint > 0.
-	int meta_countdown;
-
-	// The last "StreamTitle" the station sent, or empty. Updated in place by
-	// http_stream_read(); the caller polls it.
-	char stream_title[256];
-	bool title_changed;
 } http_stream_t;
 
-// Connects, sends the request (asking for ICY metadata), reads the response
-// headers and stops there. Returns false if the URL is neither http:// nor
-// https://, the host does not resolve, the connection or the TLS handshake
-// fails, or the status is not 200.
+// Connects, sends the request, reads the response headers and stops there.
+// Returns false if the URL is neither http:// nor https://, the host does not
+// resolve, the connection or the TLS handshake fails, or the status is not 200.
 bool http_stream_open(http_stream_t *st, const char *url, int timeout_secs);
 
-// Reads up to `len` bytes of *audio* into buf: any ICY metadata blocks in the
-// way are consumed and parsed out, never handed to the caller. Returns the
-// number of bytes read, 0 at end of stream, -1 on error.
+// Reads up to `len` bytes of the body into buf. Returns the number of bytes
+// read, 0 at end of stream, -1 on error.
 int http_stream_read(http_stream_t *st, void *buf, int len);
 
 void http_stream_close(http_stream_t *st);
@@ -192,8 +165,8 @@ void http_stream_close(http_stream_t *st);
 // It works the same under TLS, and for the same reason: SSL_read is sitting in
 // a recv() on that fd like everything else, and a shut-down socket ends it.
 //
-// This is what makes stopping a station immediate: without it a station whose
-// server has gone quiet holds its thread for the whole receive timeout.
+// This is what makes cancelling a download immediate: without it a server that
+// has gone quiet holds its thread for the whole receive timeout.
 void http_stream_wake(http_stream_t *st);
 
 // Why the last http_get() or http_stream_open() on THIS thread failed, when
@@ -202,8 +175,8 @@ void http_stream_wake(http_stream_t *st);
 // does not match. NULL when there is nothing useful to say, which is the usual
 // case for an ordinary network failure.
 //
-// Per thread on purpose: the radio's directory worker and its playback thread
-// both use this file and must not overwrite each other's answer.
+// Per thread on purpose: several workers use this file at once and must not
+// overwrite each other's answer.
 const char *http_last_error(void);
 
 // Percent-encodes `in` into `out` for use inside a URL path segment or query

@@ -130,8 +130,7 @@ STOCK_UI_DIRS=(usr/resource/litegui usr/resource/layout usr/resource/str usr/res
 #                                (src/system/device/tzrules.c)
 #   usr/resource/unicode         the stock player's codepage tables
 #   usr/resource/...             the stock player's settings and lists; the
-#                                player reads bt_name and hostname, which stay,
-#                                and radio.txt from the card, not from here
+#                                player reads bt_name and hostname, which stay
 #   bsa_server, bt_enable_bsa.sh Broadcom's BSA Bluetooth stack; the player
 #                                uses bluetoothd and bluealsa
 #   usr/lib/...                  the stock player's codecs and libraries,

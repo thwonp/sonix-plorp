@@ -19,18 +19,6 @@ typedef struct {
 
 	song_metadata_t metadata; // metadata of current_file; has_tags=false if none loaded
 
-	// A live stream (internet radio) rather than a file. Everything about it
-	// comes from radio.c: `metadata.title` is the station, `metadata.artist`
-	// is whatever the stream says is on air, `current_file` is empty (there is
-	// no file), and the two progress figures are zero because a live stream
-	// has neither a position nor a length. `live_cover` is the station icon on
-	// disk when one was downloaded.
-	//
-	// Anything that draws now-playing has to look at this: without it a radio
-	// reads as a track that has lost its file.
-	bool live;
-	char live_cover[256];
-
 	char battery_percent[8];
 	bool battery_charging;
 	long volume;

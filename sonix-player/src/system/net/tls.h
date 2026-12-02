@@ -12,12 +12,11 @@
 // with dlopen() and the two dozen functions needed are looked up by name. That
 // is the only way to use a library present on the target and absent from the
 // build host, and it has a second virtue: a device whose rootfs lacks them
-// still runs the player, it just cannot open an https:// station and says so.
+// still runs the player, it just cannot open an https:// address and says so.
 //
 // Verification is not optional: the certificate chain is checked against a CA
 // bundle and the hostname against the certificate. A TLS connection that
-// checks neither is a slower plain socket with a false sense of security, and
-// the radio directory supplies URLs from strangers.
+// checks neither is a slower plain socket with a false sense of security.
 //
 // Where the CA bundle is looked for, first hit wins:
 //

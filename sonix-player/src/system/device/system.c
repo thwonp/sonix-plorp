@@ -43,7 +43,6 @@
 #include "src/system/streaming/podcastsubs.h"
 #include "src/system/streaming/podcastlists.h"
 #include "src/system/streaming/podcaststate.h"
-#include "src/system/streaming/radio.h"
 #include "src/system/library/library.h"
 #include "src/system/core/logging.h"
 #include "src/system/library/playlists.h"
@@ -894,7 +893,6 @@ void storage_card_files_recheck(void) {
 	}
 	library_reopen_if_replaced();
 	audiobookdb_reopen_if_replaced();
-	radio_store_reopen_if_replaced();
 	podcastsubs_reload_if_replaced();
 	podcastlists_reload_if_replaced();
 	cover_cache_reopen_if_replaced();
@@ -1068,7 +1066,6 @@ void storage_release_for_shutdown(void) {
 
 	card_databases_detach(); // playback, the log, the library and audiobook databases
 	cover_set_cache_dir(NULL); // the thumbnail cache moves to /tmp
-	radio_store_close();
 	sync();
 
 	// Unmounting is what every driver leaves clean. When something still holds
@@ -1493,8 +1490,7 @@ static bool mapped_action_seeks(keymap_button_t button) {
 // One step, in whichever direction the button means. Nothing is asked of the
 // decoder here: the step moves the scrub position, the interface follows it,
 // and the seek itself happens when the button is let go (device_state.h).
-// Refuses on anything with no position to move along -- a live radio stream has
-// neither a length nor a point to come back to.
+// Refuses on anything with no position to move along.
 static void seek_step(keymap_button_t button) {
 	keymap_action_t action = effective_action(button);
 	if (action != KEYMAP_ACTION_NEXT && action != KEYMAP_ACTION_PREV) {
@@ -1503,7 +1499,7 @@ static void seek_step(keymap_button_t button) {
 
 	device_state_t state;
 	device_state_get(&state);
-	if (state.live || state.progress_total_secs <= 0) {
+	if (state.progress_total_secs <= 0) {
 		return;
 	}
 

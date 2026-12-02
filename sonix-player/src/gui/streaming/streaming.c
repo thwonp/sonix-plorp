@@ -8,7 +8,6 @@
 #include "src/gui/streaming/plexsetup.h"
 #include "src/gui/streaming/msrvpage.h"
 #include "src/gui/streaming/podcastpage.h"
-#include "src/gui/streaming/radiopage.h"
 #include "src/gui/shell/settingsrow.h"
 #include "src/system/streaming/jellyfin.h"
 #include "src/system/streaming/plex.h"
@@ -28,7 +27,6 @@ void streaming_init(gui_config_t *cfg) {
 	const grid_entry_t entries[] = {
 		{"jellyfin", &icon_menu_jellyfin, NULL, open_jellyfin},
 		{"plex", &icon_menu_plex, NULL, open_plex},
-		{"radio", &icon_menu_radio, &radiopage_screen, NULL},
 		{"podcasts", &icon_menu_podcast, &podcast_screen, NULL},
 	};
 

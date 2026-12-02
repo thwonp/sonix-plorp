@@ -515,7 +515,7 @@ sonix-player/
 │   │   │   ├── settings/            18 files, one page each
 │   │   │   ├── shell/               28 files: theme, screen switcher, status bar, control centre,
 │   │   │   │                        keyboard, popups, toasts, settings rows, first start, icons.c
-│   │   │   ├── streaming/           Jellyfin/Plex, podcast and radio pages, OPML import
+│   │   │   ├── streaming/           Jellyfin/Plex and podcast pages, OPML import
 │   │   │   └── wireless/            Wi-Fi, file transfer, AirPlay, DLNA, SonixLink
 │   │   │
 │   │   ├── system/                  
@@ -532,10 +532,10 @@ sonix-player/
 │   │   │   ├── input/               key mapping, keyboard layouts, Japanese kana and kanji input
 │   │   │   ├── library/             index, tag reading, cover art, playlists, audiobooks, lyrics and
 │   │   │   │                        LRCLIB, play counts
-│   │   │   ├── net/                 HTTP, TLS, HLS, mDNS, transfer page
+│   │   │   ├── net/                 HTTP, TLS, mDNS, transfer page
 │   │   │   ├── playback/            queue, play history, device state, audiobooks, sleep timers
 │   │   │   ├── remote/              AirPlay, DLNA, SonixLink
-│   │   │   └── streaming/           Jellyfin/Plex, radio and podcast clients, downloads, OPML, caches
+│   │   │   └── streaming/           Jellyfin/Plex and podcast clients, downloads, OPML, caches
 
 │   │   │
 │   │   └── main.c                   entry point: display, input, and the startup order

@@ -23,12 +23,11 @@ bool aacdec_available(void);
 aacdec_t *aacdec_open(const unsigned char *asc, int asc_len);
 
 // Opens a decoder for raw ADTS AAC -- the continuous stream with a sync header
-// in front of every frame, which is how AAC arrives inside a radio's HLS.
+// in front of every frame, as in a .aac file.
 //
 // No AudioSpecificConfig to pass: in ADTS the rate, channels and profile sit in
 // every header, and the decoder configures itself from the first frame. That
-// holds when they change mid-stream too, which on a radio happens between
-// programmes.
+// holds when they change mid-stream too.
 //
 // Used with aacdec_fill()/aacdec_pull() rather than aacdec_decode(): there the
 // container knows the frame boundaries, here the decoder finds them in the

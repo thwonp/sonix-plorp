@@ -67,10 +67,6 @@ ICONS = [
     ("repeat-off.svg", "repeat_off", 30),
     ("play.svg", "play", 40),
     ("pause.svg", "pause", 40),
-    # A live stream has no position to come back to, so on a radio the same
-    # button stops. Smaller than play/pause: a solid square of the same side
-    # reads heavier than either of them.
-    ("stop.svg", "stop", 34),
     # The status bar's playback indicator, from its own outlined glyphs: the
     # player's filled play/pause are too heavy at bar size.
     ("play-status.svg", "play_status", 26),
@@ -91,9 +87,8 @@ ICONS = [
     ("skip-back.svg", "skip_back_large", 42),
     ("skip-forward.svg", "skip_forward_large", 42),
     ("music-note.svg", "music_note", 128),
-    # Placeholders that swap in for the music note in the same box: a radio
-    # station, an AirPlay sender and a DLNA renderer are not tracks.
-    ("radio-player.svg", "radio_player", 128),
+    # Placeholders that swap in for the music note in the same box: an AirPlay
+    # sender and a DLNA renderer are not tracks.
     ("airplay-page-icon.svg", "airplay_page", 128),
     ("dlna-page-icon.svg", "dlna_page", 128),
     # Status bar. The charging shell and its bolt are separate bitmaps so the
@@ -275,16 +270,9 @@ ICONS = [
     ("arrow-down-up.svg", "arrow_down_up", 34),
     ("star.svg", "star", 32),
     ("star-filled.svg", "star_filled", 32),
-    ("star.svg", "star_corner", 34),
     # Over the lyrics, beside the star or the ellipsis: look the words up again
     # on LRCLIB, to replace them. The star's size, since the two sit together.
     ("lyrics-search.svg", "lyrics_search", 32),
-    ("radio-recent.svg", "radio_recent", 34), # stations played most recently
-    ("custom-radio.svg", "radio_custom", 34), # the stations written into radio.txt
-    # Under a station's name: the stream's quality, one glyph in four colours
-    # that follow the theme, so white like the rest of this list and tinted by
-    # the page (radiopage.c). The size of the track rows' quality badges.
-    ("radio-quality.svg", "radio_quality", 26),
     ("refresh.svg", "refresh", 34), # the Processes page's refresh
     # Audiobook transport: the four jumps the two buttons can be set to, plus
     # the chapter list. Which pair is on screen follows Settings -> Audiobooks
@@ -428,8 +416,6 @@ COLOR_ICONS = [
     ("dlna.png", "menu_dlna", SECTION_ICON_SIZE),
     ("tailscale.png", "menu_tailscale", SECTION_ICON_SIZE),
     # The Streaming section's own grid.
-
-    ("radio.png", "menu_radio", SECTION_ICON_SIZE),
     ("podcast.png", "menu_podcast", SECTION_ICON_SIZE),
     ("jellyfin.png", "menu_jellyfin", SECTION_ICON_SIZE),
     ("plex.png", "menu_plex", SECTION_ICON_SIZE),

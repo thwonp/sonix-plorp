@@ -5,7 +5,7 @@
 
 // A page's own polling timer, run only while the page is the one on screen.
 //
-// A page that follows something changing elsewhere -- the radio worker, the
+// A page that follows something changing elsewhere -- a download worker, the
 // USB DAC, the Bluetooth receiver -- polls it on a timer, and the timer's
 // callback does nothing unless its page is the active screen. The timer still
 // fires, though, and keeps the main loop waking up whichever page is open,

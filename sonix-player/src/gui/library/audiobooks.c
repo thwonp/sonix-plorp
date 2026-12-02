@@ -350,7 +350,7 @@ static void refresh_playmarks(void) {
 	device_state_t state;
 	device_state_get(&state);
 	np_book[0] = '\0';
-	if (!state.live && state.current_file[0]) {
+	if (state.current_file[0]) {
 		audiobookdb_book_for_file(state.current_file, np_book, sizeof(np_book));
 	}
 

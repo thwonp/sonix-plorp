@@ -142,8 +142,8 @@ typedef struct {
 // Raw AAC (ADTS)
 //
 // A .aac has no container: it is the bare sequence of frames, each preceded by
-// seven bytes of ADTS header giving its length, sample rate and channels. Handy
-// for a radio stream, awkward for a file: no table says how long it is or where
+// seven bytes of ADTS header giving its length, sample rate and channels. Awkward
+// for a file: no table says how long it is or where
 // the second minute starts.
 //
 // So on open the file is walked once, header to header and decoding nothing, to

@@ -1431,7 +1431,7 @@ static void cover_accent_cb(lv_event_t *e) {
 //
 // Here and not under Appearance, where everything applies to the whole
 // interface: this applies to the music on the card and to nothing else -- not
-// to a radio station, not to a stream from a phone, not to an audiobook.
+// to a stream from a phone, not to an audiobook.
 //
 // The page owns the setting; this stores it and asks the page to decide again.
 // ---------------------------------------------------------------------------
@@ -1574,9 +1574,9 @@ static void build_nowplaying_page(gui_config_t *cfg) {
 
 	// Said here rather than left to be discovered: the Waveform arrangement is
 	// built out of a file on the card -- the shape of the track, the sleeve it
-	// takes its colour from, the tags in the pill -- so a radio station, a
-	// stream from a phone and an audiobook all get the standard one whatever
-	// this says. Studio asks for less and takes all of them.
+	// takes its colour from, the tags in the pill -- so a stream from a phone
+	// and an audiobook both get the standard one whatever this says. Studio
+	// asks for less and takes all of them.
 	option_note(container, "musicsettings_local_only_note");
 
 	// The sleeve's colour as the accent of the other two arrangements too.

@@ -7,8 +7,7 @@
 // The metronome's sound: a click on every beat, the first of each bar higher
 // and louder, synthesised here and written to the external PCM (audio.h).
 // Never together with music: it does not start over anything playing, and a
-// track, a station or a receiver started while it clicks takes the output and
-// stops it.
+// track or a receiver started while it clicks takes the output and stops it.
 //
 // The beats are counted in samples, not on a timer, so the tempo holds for as
 // long as the DAC's clock does. A change of tempo applies from the beat that

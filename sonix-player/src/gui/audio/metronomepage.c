@@ -17,7 +17,6 @@
 #include "src/system/core/lang.h"
 #include "src/system/device/power.h"
 #include "src/system/remote/airplay.h"
-#include "src/system/streaming/radio.h"
 
 lv_obj_t *metronomepage_screen;
 
@@ -268,11 +267,10 @@ static void stop(void) {
 	show_running(false);
 }
 
-// Anything sounding: a track, a station, a phone playing to the player over
-// Bluetooth or AirPlay. The metronome never plays over it.
+// Anything sounding: a track, or a phone playing to the player over Bluetooth
+// or AirPlay. The metronome never plays over it.
 static bool something_playing(void) {
-	if (audio_get_status() == AUDIO_STATUS_PLAYING || radio_is_playing() || radio_is_connecting() ||
-		btreceiver_is_streaming()) {
+	if (audio_get_status() == AUDIO_STATUS_PLAYING || btreceiver_is_streaming()) {
 		return true;
 	}
 	airplay_state_t airplay;

@@ -62,7 +62,6 @@
 #include "src/system/playback/playlist.h"
 #include "src/system/library/playlists.h"
 #include "src/system/device/power.h"
-#include "src/system/streaming/radio.h"
 #include "src/system/device/screenshot.h"
 #include "src/system/device/sysinfo.h"
 #include "src/system/net/tls.h"
@@ -2153,17 +2152,14 @@ int main(int argc, char **argv) {
 		// The audiobook index lives beside it, in its own file.
 		snprintf(db_path, sizeof(db_path), "%s/.local/audiobooks.db", db_root);
 		audiobookdb_open(db_path);
-
-		// And the radio's own: the starred stations and the last few played.
-		radio_store_open(db_root);
 	}
 
-	// TLS, so an https:// station can be opened at all. Warmed up here rather
+	// TLS, so an https:// address can be opened at all. Warmed up here rather
 	// than on first use for two reasons: the first call parses a ~200 KB
 	// certificate bundle, which on this CPU is long enough to be felt if it
 	// happens while a list is being drawn, and the log line it prints says
 	// which bundle was found -- which is the first thing to look at when
-	// https stations fail.
+	// https fails.
 	tls_set_card_root(gui_cfg.sd_root_path);
 	// Where downloaded stream tracks go. The real card is used -- the same
 	// root the card watcher uses -- and not
@@ -2197,7 +2193,7 @@ int main(int argc, char **argv) {
 	// rather than to the local database.
 	library_forget_under(msrvcache_dir());
 	if (!tls_available()) {
-		fprintf(stderr, "tls: unavailable; https radio stations cannot be opened\n");
+		fprintf(stderr, "tls: unavailable; https:// cannot be opened\n");
 	}
 
 	// The radios, before the interface: both read their switch out of the

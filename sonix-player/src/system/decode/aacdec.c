@@ -22,9 +22,9 @@ typedef int AAC_DECODER_ERROR;
 #define AAC_DEC_OK 0x0000
 #define AAC_DEC_NOT_ENOUGH_BITS 0x1002
 #define TT_MP4_RAW 0
-// Raw AAC with its ADTS headers in front, the way it arrives inside an HLS
-// stream: the configuration travels in the stream itself, so there is no
-// AudioSpecificConfig to pass and no container to read.
+// Raw AAC with its ADTS headers in front, as in a .aac file: the configuration
+// travels in the stream itself, so there is no AudioSpecificConfig to pass and
+// no container to read.
 #define TT_MP4_ADTS 2
 
 #define AAC_PCM_LIMITER_ENABLE 0x0004
@@ -171,8 +171,7 @@ aacdec_t *aacdec_open_adts(void) {
 
 	// No aacDecoder_ConfigRaw, by design: in ADTS the sample rate, channels and
 	// profile are written in every header, so the decoder configures itself from
-	// the first frame. Passing a configuration here would mean guessing one, and
-	// on a radio station it can change between programmes.
+	// the first frame. Passing a configuration here would mean guessing one.
 	d->handle = api.open(TT_MP4_ADTS, 1);
 	if (!d->handle) {
 		snprintf(last_error, sizeof(last_error), "the AAC decoder did not open");

@@ -18,7 +18,6 @@
 #include "src/system/streaming/podcastcache.h"
 #include "src/system/streaming/podcaststate.h"
 #include "src/system/streaming/msrvcache.h"
-#include "src/system/streaming/radio.h"
 
 #include <pthread.h>
 #include <stdio.h>
@@ -138,10 +137,10 @@ static uint32_t remember_now_ms(void) {
 
 static bool remember_enabled(void) { return config_get_int("player", "remember_track", 0) != 0; }
 
-// A track this player must not offer to come back to: a live stream has no
-// position, and a streaming cache file will not exist at the next boot.
+// A track this player must not offer to come back to: a streaming cache file
+// will not exist at the next boot.
 static bool remember_worth_saving(const device_state_t *state) {
-	return !state->live && state->current_file[0] && !msrvcache_owns(state->current_file);
+	return state->current_file[0] && !msrvcache_owns(state->current_file);
 }
 
 void device_state_remember_restored(const char *path, double position) {
@@ -176,7 +175,7 @@ void device_state_remember_note(void) {
 static void flush_book_position(const device_state_t *state) {
 	// And the podcast episode's, which is kept the same way.
 	podcaststate_flush();
-	if (state->live || !audiobook_is_playing() || state->progress_current_secs <= 1.0) {
+	if (!audiobook_is_playing() || state->progress_current_secs <= 1.0) {
 		return;
 	}
 	audiobook_note_position(state->progress_current_secs, state->progress_total_secs, true);
@@ -223,76 +222,33 @@ void device_state_get(device_state_t *out) {
 	if (!out)
 		return;
 
-	// A radio has the DAC through audio_external_*, which audio.c's own
-	// status does not know about -- so the live source is asked first and
-	// answers for the whole now-playing picture when it is on.
-	out->live = false;
-	out->live_cover[0] = '\0';
-
-	if (radio_is_active()) {
-		radio_now_t now;
-		radio_get_now(&now);
-
-		out->live = true;
-		// Connecting counts as playing: it is on, and the button that would
-		// stop it should say so. A station that has been stopped reads as
-		// stopped, and its button goes back to play.
-		out->status = (now.playing || now.connecting) ? AUDIO_STATUS_PLAYING : AUDIO_STATUS_STOPPED;
-		out->current_file[0] = '\0';
-		out->progress_current_secs = 0;
-		out->progress_total_secs = 0;
-		out->stream_sample_rate = now.sample_rate;
-		out->stream_channels = now.channels;
-		snprintf(out->live_cover, sizeof(out->live_cover), "%s", now.cover_path);
-
-		memset(&out->metadata, 0, sizeof(out->metadata));
-		snprintf(out->metadata.title, sizeof(out->metadata.title), "%s", now.station);
-
-		// The second line: what the stream says is on air, or -- before the
-		// first frame has come out of it -- what the player is busy doing.
-		// Opening a connection to a radio server takes a moment, and a blank
-		// line for that moment reads as a station that does not work.
-		if (now.error[0]) {
-			// Whatever went wrong goes where the on-air title would be: it is
-			// the line the user is already reading, and a station that simply
-			// sits there silent is the worst way to say "this one does not
-			// work here".
-			snprintf(out->metadata.artist, sizeof(out->metadata.artist), "%s", now.error);
-		} else if (now.title[0]) {
-			snprintf(out->metadata.artist, sizeof(out->metadata.artist), "%s", now.title);
-		} else if (now.connecting) {
-			snprintf(out->metadata.artist, sizeof(out->metadata.artist), "%s", tr("connecting"));
-		}
-		out->metadata.has_tags = true;
-	} else {
-		out->status = audio_get_status();
-		if (out->status == AUDIO_STATUS_PLAYING) {
-			playing_seen_at = boot_seconds();
-		}
-		audio_get_current_file(out->current_file, sizeof(out->current_file));
-		audio_get_progress(&out->progress_current_secs, &out->progress_total_secs);
-
-		// While a skip button is held the position shown is the one the thumb
-		// has run to, not the one the decoder is at: the seek itself happens
-		// when the button comes up (see the scrub section below).
-		double scrub = 0;
-		if (out->progress_total_secs > 0 && device_state_scrub_active(&scrub)) {
-			out->progress_current_secs = scrub;
-		}
-		audio_get_stream_info(&out->stream_sample_rate, &out->stream_channels);
-
-		// Starting a radio stops local playback, which leaves audio.c with no
-		// file at all -- so when the radio is switched off the player would
-		// come back to a blank screen instead of to the track it was on.
-		// The loaded track is still known here; report it, stopped. Pressing
-		// play then restarts it, which is what the button already does from a
-		// stopped state.
-		if (!out->current_file[0] && current_metadata_file[0]) {
-			snprintf(out->current_file, sizeof(out->current_file), "%s", current_metadata_file);
-		}
-
-		out->metadata = current_metadata;
+	out->status = audio_get_status();
+	if (out->status == AUDIO_STATUS_PLAYING) {
+		playing_seen_at = boot_seconds();
 	}
+	audio_get_current_file(out->current_file, sizeof(out->current_file));
+	audio_get_progress(&out->progress_current_secs, &out->progress_total_secs);
+
+	// While a skip button is held the position shown is the one the thumb
+	// has run to, not the one the decoder is at: the seek itself happens
+	// when the button comes up (see the scrub section below).
+	double scrub = 0;
+	if (out->progress_total_secs > 0 && device_state_scrub_active(&scrub)) {
+		out->progress_current_secs = scrub;
+	}
+	audio_get_stream_info(&out->stream_sample_rate, &out->stream_channels);
+
+	// Handing the output to something else (the Bluetooth receiver, a game)
+	// stops local playback, which leaves audio.c with no file at all -- so
+	// afterwards the player would come back to a blank screen instead of to
+	// the track it was on. The loaded track is still known here; report it,
+	// stopped. Pressing play then restarts it, which is what the button
+	// already does from a stopped state.
+	if (!out->current_file[0] && current_metadata_file[0]) {
+		snprintf(out->current_file, sizeof(out->current_file), "%s", current_metadata_file);
+	}
+
+	out->metadata = current_metadata;
 
 	char *battery = read_battery_percent();
 	strncpy(out->battery_percent, battery ? battery : "!!", sizeof(out->battery_percent) - 1);
@@ -469,9 +425,8 @@ void device_state_note_storage_gone(void) {
 	device_state_get(&state);
 	// The databases on the card close right after this.
 	flush_book_position(&state);
-	// A second in is not a position worth coming back to, and a live stream has
-	// none at all.
-	if (state.live || !state.current_file[0] || state.progress_current_secs <= 1.0) {
+	// A second in is not a position worth coming back to.
+	if (!state.current_file[0] || state.progress_current_secs <= 1.0) {
 		return;
 	}
 
@@ -550,11 +505,6 @@ static void load_and_play_at(const char *filepath, double position) {
 	scrub_cancel();
 	history_leave_for(filepath, position);
 
-	// A file and a stream cannot both have the output. Starting a track ends
-	// the radio outright -- not merely stops it -- because from here on the
-	// player belongs to the track.
-	radio_clear();
-
 	// Callers may replay the already-loaded track by passing current_metadata_file
 	// itself, so guard against copying a buffer onto itself.
 	if (filepath != current_metadata_file) {
@@ -608,7 +558,6 @@ static void load_and_play(const char *filepath) { load_and_play_at(filepath, -1.
 static void load_paused(const char *filepath) {
 	scrub_cancel();
 	history_leave_for(filepath, -1.0);
-	radio_clear();
 
 	if (filepath != current_metadata_file) {
 		snprintf(current_metadata_file, sizeof(current_metadata_file), "%s", filepath);
@@ -821,7 +770,6 @@ void device_state_play_file_at(const char *filepath, double position) {
 	playlist_load_folder(folder, filename);
 
 	history_leave_for(filepath, position);
-	radio_clear();
 	if (filepath != current_metadata_file) {
 		strncpy(current_metadata_file, filepath, sizeof(current_metadata_file) - 1);
 		current_metadata_file[sizeof(current_metadata_file) - 1] = '\0';
@@ -1287,10 +1235,6 @@ static bool chain_beside(bool forward) {
 }
 
 bool device_state_advance_auto(char *out_path, size_t out_size) {
-	if (radio_is_active()) {
-		return false; // a stream never finishes, so there is nothing to advance to
-	}
-
 	// A book ends where it ends. The queue behind a book in one file is its
 	// folder, and on a card that folder is a shelf of other books -- rolling
 	// straight into somebody else's novel at the end of this one is not what
@@ -1362,7 +1306,7 @@ bool device_state_advance_auto(char *out_path, size_t out_size) {
 void device_state_read_ahead(double position, double total) {
 	// Only where gapless can use it: what it buys is the next track opening
 	// before the queue held at the end of this one runs out.
-	if (!audio_get_gapless() || radio_is_active() || total <= 0.0 || position < READAHEAD_SETTLE_SECS ||
+	if (!audio_get_gapless() || total <= 0.0 || position < READAHEAD_SETTLE_SECS ||
 		total - position > READAHEAD_LEAD_SECS) {
 		return;
 	}
@@ -1484,27 +1428,6 @@ bool device_state_prev(char *out_path, size_t out_size) {
 bool device_state_take_completion(void) { return audio_take_completion(); }
 
 audio_status_t device_state_toggle_play_pause(void) {
-	// A live stream cannot be paused: there is no position to come back to,
-	// and starting again means reconnecting. Whoever pressed play/pause --
-	// the player's button, the control centre, the physical key -- means
-	// "stop this". Without this, the paused track underneath would resume on
-	// top of the stream and both would be writing to one output.
-	if (radio_is_active()) {
-		// While it is still connecting the key does nothing: stopping a
-		// connection halfway only makes the wait for the next one longer.
-		if (radio_is_connecting()) {
-			return AUDIO_STATUS_PLAYING;
-		}
-		if (radio_is_playing()) {
-			radio_stop();
-			return AUDIO_STATUS_STOPPED;
-		}
-		// Stopped on a station: play means reconnect to it, not go back to
-		// whatever track was loaded before.
-		radio_resume();
-		return AUDIO_STATUS_PLAYING;
-	}
-
 	switch (audio_get_status()) {
 	case AUDIO_STATUS_PLAYING:
 		playing_seen_at = boot_seconds();
@@ -1603,7 +1526,7 @@ void device_state_scrub_by(double delta) {
 	double total = 0;
 	audio_get_progress(&current, &total);
 	if (total <= 0) {
-		return; // nothing with a length to run through: a live stream
+		return; // nothing with a length to run through
 	}
 
 	pthread_mutex_lock(&scrub_lock);

@@ -17,10 +17,9 @@
 // covering the entire width of the text -- so a fixed duration makes longer
 // text fly past faster, exactly backwards.
 //
-// The extreme case is an ICY on-air title, routinely something like "Artist -
-// Song (Radio Edit) | Radio XYZ 101.5 - the best hits" and several times the
-// length of a track title: under a fixed duration it goes past several times
-// as fast and cannot be read at all. 55 px/s is a comfortable reading pace at
+// The extreme case is a title several times the length of a normal one: under
+// a fixed duration it goes past several times as fast and cannot be read at
+// all. 55 px/s is a comfortable reading pace at
 // any length.
 #define SCROLL_SPEED_PX_S 55
 

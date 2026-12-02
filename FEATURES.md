@@ -81,7 +81,7 @@ This is everything Sonix Plorp can do today on the HiBy **R1**.
 - **Soundfield** - make the stereo image narrower (down to mono) or wider.
 - **Crossfeed** - mixes a bit of each channel into the other, like speakers do.
 - **Channel balance** and **Mono audio**.
-- The EQ, PEQ and MSEB also work on radio and streaming.
+- The EQ, PEQ and MSEB also work on streamed tracks.
 - **DAC settings** - 4 digital filters, DRE, NOS, high gain, and gain compensation for DSD.
 - **DSD** - played natively, or converted to PCM when the output cannot take it (for example over Bluetooth).
 
@@ -102,8 +102,6 @@ This is everything Sonix Plorp can do today on the HiBy **R1**.
 - **Jellyfin** - your own music server. Sign in with Quick Connect or a password. Artists, albums, recently added, playlists, favourite tracks and albums, most played, and search.
 - **Plex** - sign in with a code at plex.tv/link, then pick the server and its music library. The same lists as Jellyfin.
   > For both: give the server's home address, and optionally an **away address** (its Tailscale name) used when home does not answer. Tracks play while they download, as the original file or converted to MP3 (320, 256, 192 or 128 kbps).
-- **Radio** - thousands of stations by country, language or genre, plus search, favourites and recently played. MP3, AAC and FLAC stations.
-  > **My stations** - write your own list in a `radio.txt` file in the root of the card, one station per line: `name, address`.
 
 ## Podcasts
 

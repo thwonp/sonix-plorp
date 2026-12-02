@@ -48,7 +48,7 @@ bool player_queue_position(int *position, int *count);
 //
 // Which one is actually in force also depends on what is playing: see the note
 // on layout_alternative in player.c. Waveform is for a file on the card; Studio
-// takes whatever is playing, a station included.
+// takes whatever is playing.
 //
 // The names below are the ones the code has always used; the pills say
 // Normale, Waveform and Alternativo. ALTERNATIVE is the one the pill calls

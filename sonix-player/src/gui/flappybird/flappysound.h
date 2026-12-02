@@ -6,8 +6,8 @@
 // Flappy Bird's sound effects, from usr/resource/sonix/gui/flappybird/sounds.
 //
 // A thread mixes whatever is sounding into the external PCM (audio.h), writing
-// silence in between, from flappysound_start() to flappysound_stop(). Music and
-// radio are stopped first: the PCM takes a single writer.
+// silence in between, from flappysound_start() to flappysound_stop(). Music is
+// stopped first: the PCM takes a single writer.
 
 typedef enum {
 	SFX_WING,

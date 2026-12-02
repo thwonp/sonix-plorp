@@ -113,14 +113,12 @@ static void track_now(track_t *t) {
 		snprintf(t->title, sizeof(t->title), "%.*s", (int)sizeof(t->title) - 1, name);
 	}
 
-	// MPRIS counts in microseconds. A live stream has no length, and zero is
-	// how MPRIS says so.
-	t->length_us = state.live ? 0 : (int64_t)(state.progress_total_secs * 1000000.0);
+	// MPRIS counts in microseconds.
+	t->length_us = (int64_t)(state.progress_total_secs * 1000000.0);
 
 	// Only a marker for "has the track changed", so a cut one is still a
 	// different string when the track is different.
-	const char *source = state.live ? state.metadata.title : state.current_file;
-	snprintf(t->id, sizeof(t->id), "%.*s", (int)sizeof(t->id) - 1, source);
+	snprintf(t->id, sizeof(t->id), "%.*s", (int)sizeof(t->id) - 1, state.current_file);
 }
 
 // The Metadata dictionary. mpris:trackid is an object path and not a string --
