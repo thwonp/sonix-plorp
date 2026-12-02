@@ -22,9 +22,9 @@ void main_menu_init(gui_config_t *cfg) {
 	// say so on their own page.
 	const grid_entry_t entries[] = {
 		{"music", &icon_menu_music, &music_screen},
-		{"streaming", &icon_menu_streaming, &streaming_screen},
-		{"wireless", &icon_menu_wireless, &wireless_screen},
 		{"audiobooks", &icon_menu_audiobooks, &audiobooks_screen},
+		{"wireless", &icon_menu_wireless, &wireless_screen},
+		{"streaming", &icon_menu_streaming, &streaming_screen},
 		// The door to the More page, which holds the DAC and anything else
 		// that does not fit. The main menu has exactly six tiles, and one of
 		// them has to be able to keep growing.
