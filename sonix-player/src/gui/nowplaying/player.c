@@ -13,6 +13,7 @@
 #include "src/gui/nowplaying/cover.h"
 #include "src/gui/nowplaying/coverloader.h"
 #include "src/gui/nowplaying/lyricsearch.h"
+#include "src/gui/nowplaying/timeline.h"
 #include "src/gui/library/medialist.h"
 #include "src/gui/fonts/fonts.h"
 #include "src/gui/shell/confirm.h"
@@ -407,12 +408,10 @@ static void apply_audiobook_mode(bool book, bool podcast) {
 									: forward == AUDIOBOOK_SKIP_LONG ? &icon_next_30
 																	 : &icon_next_10);
 	}
-	// A book has a menu of its own behind the usual glyph: chapters,
-	// bookmarks, summary. On a podcast the same button goes straight to the
-	// episodes, the only thing wanted from it, rather than to a menu whose one
-	// useful entry would always be picked.
+	// A book and a podcast have menus of their own behind the same glyph:
+	// chapters, bookmarks, Timeline; episodes, Timeline.
 	if (more_btn_icon) {
-		lv_image_set_src(more_btn_icon, podcast && !book ? &icon_podcast_episodes : &icon_ellipsis_vertical);
+		lv_image_set_src(more_btn_icon, &icon_ellipsis_vertical);
 	}
 
 	// The star and the repeat mode are about the music library and its queue.
@@ -4064,8 +4063,51 @@ static void book_summary_action(void *user) {
 	audiobookextras_open_current_summary();
 }
 
-// The overflow button: the book's menu on a book, the episode queue on a
-// podcast, the track menu on anything else.
+// The episode playing: its Timeline, and going back to a spot of it.
+static int episode_timeline_load(timeline_row_t *out, int max) {
+	static device_state_t now;
+	device_state_get(&now);
+	podcastmoment_t *moments = malloc(sizeof(*moments) * (size_t)max);
+	if (!moments) {
+		return 0;
+	}
+	int n = podcaststate_timeline_of(now.current_file, moments, max);
+	for (int i = 0; i < n; i++) {
+		memset(&out[i], 0, sizeof(out[i]));
+		out[i].kind = (timeline_kind_t)moments[i].kind;
+		out[i].at = moments[i].at;
+		out[i].seconds = moments[i].position;
+		snprintf(out[i].file, sizeof(out[i].file), "%s", now.current_file);
+	}
+	free(moments);
+	return n;
+}
+
+static void episode_timeline_go(const timeline_row_t *row) {
+	static device_state_t now;
+	device_state_get(&now);
+	if (strcmp(now.current_file, row->file) != 0) {
+		return; // another episode started meanwhile
+	}
+	device_state_seek(row->seconds);
+	if (now.status != AUDIO_STATUS_PLAYING) {
+		player_key_play_pause();
+	}
+	player_refresh_now_playing();
+}
+
+static void episode_queue_action(void *user) {
+	(void)user;
+	trackmenu_open_queue();
+}
+
+static void episode_timeline_action(void *user) {
+	(void)user;
+	timeline_open(episode_timeline_load, episode_timeline_go);
+}
+
+// The overflow button: the book's menu on a book, the episode's on a podcast,
+// the track menu on anything else.
 static void more_btn_event_cb(lv_event_t *e) {
 	if (audiobook_mode) {
 		static const popover_item_t BOOK_ITEMS[] = {
@@ -4077,10 +4119,14 @@ static void more_btn_event_cb(lv_event_t *e) {
 		popover_show(lv_event_get_current_target(e), BOOK_ITEMS, (int)(sizeof(BOOK_ITEMS) / sizeof(BOOK_ITEMS[0])));
 		return;
 	}
-	// A podcast has no chapters: it has episodes, and the episodes are already
-	// the queue. The button goes straight there.
+	// A podcast has no chapters: it has episodes, which are the queue.
 	if (podcast_mode) {
-		trackmenu_open_queue();
+		static const popover_item_t EPISODE_ITEMS[] = {
+			{"player_episodes", episode_queue_action, NULL},
+			{"timeline", episode_timeline_action, NULL},
+		};
+		popover_show(lv_event_get_current_target(e), EPISODE_ITEMS,
+					 (int)(sizeof(EPISODE_ITEMS) / sizeof(EPISODE_ITEMS[0])));
 		return;
 	}
 	trackmenu_open(lv_event_get_current_target(e));

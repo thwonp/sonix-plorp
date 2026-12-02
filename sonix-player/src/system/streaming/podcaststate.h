@@ -123,8 +123,8 @@ void podcaststate_set_speed(const char *path, int permille);
 void podcaststate_set_position(const podcaststate_t *episode, double seconds);
 
 // The Timeline: the plays, pauses and Up Next hand-overs of this player, the
-// last 200, in podcast.db (PODCAST_TIMELINE). Written by the state's own
-// thread.
+// last 1000 of all episodes, in podcast.db (PODCAST_TIMELINE). Written by the
+// state's own thread; shown per episode from the player.
 typedef enum {
 	PODCASTTIMELINE_PLAY = 0,
 	PODCASTTIMELINE_PAUSE = 1,
@@ -142,7 +142,12 @@ void podcaststate_timeline_add(podcasttimeline_kind_t kind, const char *path, do
 // Next hands over to, before it has one.
 void podcaststate_timeline_add_episode(podcasttimeline_kind_t kind, const podcaststate_t *episode);
 
-// The newest first. Returns how many were put in `out`.
-int podcaststate_timeline(podcasttimeline_t *out, int max);
+// One episode's, the newest first. Returns how many were put in `out`.
+typedef struct {
+	podcasttimeline_kind_t kind;
+	long long at;
+	double position;
+} podcastmoment_t;
+int podcaststate_timeline_of(const char *path, podcastmoment_t *out, int max);
 
 #endif /* PODCASTSTATE_H */

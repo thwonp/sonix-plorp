@@ -1048,7 +1048,7 @@ void podcaststate_set_speed(const char *path, int permille) {
 // the Timeline
 // ---------------------------------------------------------------------------
 
-#define TIMELINE_KEEP 200
+#define TIMELINE_KEEP 1000
 
 // On the writer.
 static void timeline_write(const podcasttimeline_t *entries, int count) {
@@ -1152,34 +1152,29 @@ static void timeline_post(const podcasttimeline_t *entry) {
 	pthread_mutex_unlock(&writer_lock);
 }
 
-int podcaststate_timeline(podcasttimeline_t *out, int max) {
-	if (!out || max <= 0 || !db_path[0]) {
+int podcaststate_timeline_of(const char *path, podcastmoment_t *out, int max) {
+	if (!path || !path[0] || !out || max <= 0 || !db_path[0]) {
 		return 0;
 	}
+	// By its file, or by its episode id: an Up Next hand-over is written
+	// before the episode has a file.
+	long long episode_id = podcastcache_episode_id(path);
 	int n = 0;
 	pthread_mutex_lock(&db_lock);
 	sqlite3 *db = open_db();
 	sqlite3_stmt *stmt = NULL;
 	if (db && sqlite3_prepare_v2(db,
-								 "SELECT kind,at,position,path,title,show,image,feed_id,episode_id FROM PODCAST_TIMELINE"
-								 " ORDER BY id DESC LIMIT ?",
+								 "SELECT kind,at,position FROM PODCAST_TIMELINE"
+								 " WHERE path = ? OR (episode_id > 0 AND episode_id = ?) ORDER BY id DESC LIMIT ?",
 								 -1, &stmt, NULL) == SQLITE_OK) {
-		sqlite3_bind_int(stmt, 1, max);
+		sqlite3_bind_text(stmt, 1, relative(path), -1, SQLITE_TRANSIENT);
+		sqlite3_bind_int64(stmt, 2, (sqlite3_int64)episode_id);
+		sqlite3_bind_int(stmt, 3, max);
 		while (n < max && sqlite3_step(stmt) == SQLITE_ROW) {
-			podcasttimeline_t *t = &out[n++];
-			memset(t, 0, sizeof(*t));
-			t->kind = (podcasttimeline_kind_t)sqlite3_column_int(stmt, 0);
-			t->at = (long long)sqlite3_column_int64(stmt, 1);
-			t->episode.position = sqlite3_column_double(stmt, 2);
-			absolute((const char *)sqlite3_column_text(stmt, 3), t->episode.path, sizeof(t->episode.path));
-			const char *title = (const char *)sqlite3_column_text(stmt, 4);
-			const char *show = (const char *)sqlite3_column_text(stmt, 5);
-			const char *image = (const char *)sqlite3_column_text(stmt, 6);
-			snprintf(t->episode.title, sizeof(t->episode.title), "%s", title ? title : "");
-			snprintf(t->episode.show, sizeof(t->episode.show), "%s", show ? show : "");
-			snprintf(t->episode.image, sizeof(t->episode.image), "%s", image ? image : "");
-			t->episode.feed_id = (long long)sqlite3_column_int64(stmt, 7);
-			t->episode.episode_id = (long long)sqlite3_column_int64(stmt, 8);
+			podcastmoment_t *m = &out[n++];
+			m->kind = (podcasttimeline_kind_t)sqlite3_column_int(stmt, 0);
+			m->at = (long long)sqlite3_column_int64(stmt, 1);
+			m->position = sqlite3_column_double(stmt, 2);
 		}
 		sqlite3_finalize(stmt);
 	}

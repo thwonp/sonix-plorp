@@ -118,7 +118,7 @@ This is everything Sonix Plorp can do today on the HiBy **R1**.
 - **Play next**, delete downloaded episodes, newest or oldest first.
 - **Speed** and **stop at the end of the episode**. Each episode keeps its own speed.
 - **Rewind after a pause** - back 3 to 30 seconds, the longer the pause the more (on by default).
-- **Timeline** - every play and pause, newest first, with the time and the spot; tap one to go back there.
+- **Timeline** - each episode's plays and pauses, newest first, with the time and the spot; tap one to go back there. Now Playing > ⋮ > Timeline.
 - **Offline mode** - only downloaded episodes are listed and played.
 - **Check for updates** - feeds are read when Podcasts opens (at most every 30 minutes) or when you ask.
 - **Auto-delete** heard downloads: off, when heard, or after 24 hours. Favourites and the episode playing are never deleted.

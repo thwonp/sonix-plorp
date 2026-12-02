@@ -12,6 +12,7 @@
 #include "src/gui/nowplaying/coverflow.h"
 #include "src/gui/settings/ccsettings.h"
 #include "src/gui/nowplaying/chapters.h"
+#include "src/gui/nowplaying/timeline.h"
 #include "src/gui/nowplaying/lyricsearch.h"
 #include "src/gui/wireless/tailscalepage.h"
 #include "src/gui/bluetooth/airpodspage.h"
@@ -690,6 +691,7 @@ void gui_init(gui_config_t *cfg) {
 	audiobookextras_init(cfg); // the bookmarks and summary pages
 	audiobooks_init(cfg);
 	chapters_init(cfg);
+	timeline_init(cfg);
 	lyricsearch_init(cfg);
 	trackmenu_init(cfg);
 
