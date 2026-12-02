@@ -246,8 +246,6 @@ static const char *const KEEP[] = {
 	"jellyfin_session.ini",
 	"abs_session.ini",
 	"abs_sync.tsv",
-	"lastfm.session",
-	"listenbrainz.session",
 };
 
 static bool kept(const char *name) {

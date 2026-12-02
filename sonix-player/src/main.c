@@ -56,9 +56,6 @@
 #include "src/system/streaming/podcastsubs.h"
 #include "src/system/streaming/podcastlists.h"
 #include "src/system/streaming/podcaststate.h"
-#include "src/system/streaming/streamkeys.h"
-#include "src/system/lastfm/lastfm.h"
-#include "src/system/listenbrainz/listenbrainz.h"
 #include "src/system/library/library.h"
 #include "src/system/library/playcount.h"
 #include "src/system/core/logging.h"
@@ -1956,14 +1953,10 @@ int main(int argc, char **argv) {
 	// the update file's name, the converter's name and the serial number.
 	sysinfo_load();
 
-	// The streaming services' application keys (ListenBrainz and last.fm).
-	streamkeys_init();
 	jellyfin_init();
 	plex_init();
 	abs_init();
 	abssync_init();
-	// lastfm_init();
-	listenbrainz_init();
 
 	lv_init();
 
@@ -2231,7 +2224,7 @@ int main(int argc, char **argv) {
 
 	gui_init(&gui_cfg);
 
-	// Following what is played, for the play counts and the scrobblers. Its
+	// Following what is played, for the play counts and the media servers. Its
 	// own timer, so it runs whichever settings pages are built.
 	playcount_init();
 

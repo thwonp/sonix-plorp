@@ -105,7 +105,7 @@ make host -j$(nproc)
 
 ### Resources
 
-The player reads its language files, its streaming keys and some of its gui assets
+The player reads its language file and some of its gui assets
 from a resource tree:
 
 ```
@@ -115,7 +115,6 @@ usr/
     └── sonix/
         ├── language/                    English.ini
         ├── components/
-        │   ├── streaming-keys.bin       Podcast Index / Last.fm keys, sealed - see "Streaming keys" below.
         │   └── system-info.json         its device-name picks the player the simulator plays
         ├── fonts/                       the interface faces, and ebook/ with Bookerly for the EPUB reader
         └── gui/                         some of the .png assets the UI loads at runtime - the rest are inside the binary.
@@ -126,7 +125,7 @@ The easiest way to get one is to copy `usr/resource/` out of
 next to `sonix_player_host`: the language files, the fonts, the images and the
 `system-info.json` come with it.
 
-Without English.ini the interface draws raw tags instead of words, and says so on the first line of the log. Without `streaming-keys.bin` everything works except Podcast Index and Last.fm. The simulator also reads a plain `streaming-keys.ini` in the same folder.
+Without English.ini the interface draws raw tags instead of words, and says so on the first line of the log.
 
 Fonts are looked for in `usr/resource/sonix/fonts` first and fall back to
 `assets/fonts` in the repo, so a tree without a resource folder still has text.
@@ -288,7 +287,6 @@ assets/R1/
 │       └── sonix/
 │           ├── language/            English.ini
 │           ├── components/
-│           │   ├── streaming-keys.bin   Podcast Index / Last.fm keys, sealed - see "Streaming keys" below.
 │           │   ├── system-info.json     required: names the player, and the packer writes to it
 │           │   └── GB*-Database.dat     the Game Boy ROM databases
 │           ├── fonts/               default.otf, bold.otf, then japanese, korean, thai, arabic and hebrew .otf, each with a -bold;
@@ -303,33 +301,6 @@ the folder is for: `HiBy R1` in `R1/`. The packer
 checks it, writes the build stamp into the `build_version` key, and stops if
 either is wrong. An image carrying the other player's name would offer that
 player's update to a device that cannot survive it.
-
-### Streaming keys
-
-Podcast Index and Last.fm need application keys, and they are
-not in this repository: provide your own. They go into the image sealed, so that unpacking
-it does not hand them out as a text file.
-
-1. Copy `sonix-player/streaming-keys.ini.example` to
-   `sonix-player/streaming-keys.ini` and fill it in.
-2. Seal it into the assets tree:
-   ```bash
-   cd sonix-player
-   python3 tools/seal_streamkeys.py seal
-   ```
-   The first run creates `streaming-keys.key`, the key that seals them. Keep
-   it: every later `seal` reuses it.
-3. Build the player (`make target`). The Makefile compiles the key into it, so
-   only this build opens the `streaming-keys.bin` sealed with it. A new key
-   means a new build.
-
-`streaming-keys.ini`, `streaming-keys.key` and `streaming-keys.bin` are all
-ignored by git. The packer leaves out a `streaming-keys.ini` found in the
-assets and says so. `python3 tools/seal_streamkeys.py open <file>` prints what
-a `.bin` holds.
-
-This keeps the keys out of plain sight, not out of reach: the key is inside
-`sonix_player`, and whoever takes the binary apart can get them back.
 
 ### What it needs installed
 
@@ -559,10 +530,8 @@ sonix-player/
 │   │   │   ├── gearboy/             the emulator's glue: input, ROM database, save states
 │   │   │   ├── image/               JPEG and PNG decoder
 │   │   │   ├── input/               key mapping, keyboard layouts, Japanese kana and kanji input
-│   │   │   ├── lastfm/              last.fm scrobbling
 │   │   │   ├── library/             index, tag reading, cover art, playlists, audiobooks, lyrics and
 │   │   │   │                        LRCLIB, play counts
-│   │   │   ├── listenbrainz/        ListenBrainz scrobbling
 │   │   │   ├── net/                 HTTP, TLS, HLS, mDNS, transfer page
 │   │   │   ├── playback/            queue, play history, device state, audiobooks, sleep timers
 │   │   │   ├── remote/              AirPlay, DLNA, SonixLink
@@ -571,7 +540,7 @@ sonix-player/
 │   │   │
 │   │   └── main.c                   entry point: display, input, and the startup order
 │   │
-│   ├── tools/                       generators, seal_streamkeys.py, the multitouch patches for the stock
+│   ├── tools/                       generators, the multitouch patches for the stock
 │   │                                touch drivers, and system-libs/, the build of the system libraries
 │   │                                in the assets
 │   │

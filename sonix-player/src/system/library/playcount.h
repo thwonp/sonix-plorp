@@ -14,25 +14,9 @@
 // is a new play. Stations, audiobooks and podcasts are never counted.
 //
 // What it works out goes to the player's own play counts (library_note_play,
-// for the Most played list, kept only for tracks the library has indexed) and,
-// when they are switched on, to the scrobblers (lastfm_note_play,
-// listenbrainz_note_play), which only decide what to send and when.
+// for the Most played list, kept only for tracks the library has indexed). The
+// same tick tells Jellyfin and Plex what of theirs is playing (msrvsync_tick).
 // ---------------------------------------------------------------------------
-
-// The play under way, as handed to the scrobblers. Strings are "" while not
-// known; the tags may come in a few seconds after the file starts.
-typedef struct {
-	unsigned generation;  // moves at the start of each play, and when one ends
-	bool playing;		  // playing now, rather than paused or stopped
-	bool skip;			  // a station, an audiobook or a podcast: never counted
-	bool counts;		  // listened to long enough (playcount_play_counts)
-	double boot_start;	  // CLOCK_BOOTTIME seconds at the start of the play
-	long long real_start; // UTC seconds at the start, 0 if the clock was not set
-	int duration;		  // seconds, 0 while unknown
-	const char *artist;
-	const char *title;
-	const char *album;
-} playcount_play_t;
 
 // Starts the once-a-second timer. GUI thread, after lv_init() and the audio.
 void playcount_init(void);

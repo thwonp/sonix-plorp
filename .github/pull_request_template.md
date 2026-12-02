@@ -37,7 +37,7 @@ with "N/A" and a reason.
 ### Binaries and third-party code
 - [ ] **No prebuilt binaries** (`.so`, executables, `.ko`) built on your machine. Third-party programs and libraries are built by `sonix-player/tools/system-libs/build.sh`, with a pinned source, linked against the device's glibc 2.22, and checked by `abicheck.py`.
 - [ ] Any third-party code is at its **latest release with no known CVEs**. The version is given in the PR description.
-- [ ] No HiBy firmware, HiBy binaries, keys, passwords or `streaming-keys.*` files.
+- [ ] No HiBy firmware, HiBy binaries, keys or passwords.
 
 ### User experience
 - [ ] A user feature lives on the page where a user would look for it, **not in Developer options**. Developer options are for debugging only.

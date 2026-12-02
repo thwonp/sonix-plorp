@@ -104,14 +104,6 @@ This is everything Sonix Plorp can do today on the HiBy **R1**.
   > For both: give the server's home address, and optionally an **away address** (its Tailscale name) used when home does not answer. Tracks play while they download, as the original file or converted to MP3 (320, 256, 192 or 128 kbps).
 - **Radio** - thousands of stations by country, language or genre, plus search, favourites and recently played. MP3, AAC and FLAC stations.
   > **My stations** - write your own list in a `radio.txt` file in the root of the card, one station per line: `name, address`.
-- **ListenBrainz** - scrobbles what you listen to to ListenBrainz with a user token. Without Wi-Fi the plays are kept and sent the next time the player connects.
-
-> [!NOTE]
-> **last.fm**
->
-> The code fully supports last.fm, but the standard Sonix OS release does not have this feature enabled due to issues with sourcing the API keys for it.
-> 
-> To re-enable it (if you are forking Sonix) just edit `musicsettings.c`, uncommenting the lines for initializing last.fm and for adding the last.fm settings to the page. Also edit `main.c` to uncomment the `lastfm_init()` call.
 
 ## Podcasts
 

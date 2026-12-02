@@ -3,9 +3,8 @@
 
 #include <stddef.h>
 
-// MD5, for two things: Last.fm signs its API calls with it, and the artwork
-// cache names its files after the hash of the address. Neither needs it to
-// resist an attacker -- MD5 has been broken for collisions for twenty years.
+// MD5, for the artwork cache, which names its files after the hash of the
+// address. It does not need to resist an attacker -- MD5 has been broken for collisions for twenty years.
 //
 // Written here rather than taken from the libcrypto the device already carries
 // (see tls.h) because it is a hundred and twenty dependency-free lines testable
