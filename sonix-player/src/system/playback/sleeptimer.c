@@ -18,6 +18,10 @@ static bool resets = true;
 
 static bool playing;
 static bool paused; // since the last play: a pause, not a stop
+static long long stopped_ms; // when playback last stopped (not paused); 0: not since
+// A stop longer than this is not the gap between two tracks: somebody comes
+// back to a player that ran out, and that counts as a pause.
+#define TRACK_GAP_MS 5000
 static bool counting;
 static long long remaining_ms; // what is left of the stretch; 0: none begun
 static long long last_ms;
@@ -48,6 +52,7 @@ void sleeptimer_init(void) {
 	resets = config_get_int(SECTION, "sleep_timer_reset", 1) != 0;
 	playing = false;
 	paused = false;
+	stopped_ms = 0;
 	counting = false;
 	remaining_ms = 0;
 }
@@ -116,14 +121,16 @@ void sleeptimer_note(sleeptimer_state_t state) {
 	}
 	playing = now_playing;
 	if (!playing) {
+		stopped_ms = state == SLEEPTIMER_STOPPED ? now_ms() : 0;
 		if (counting) {
 			count_down();
 			counting = false;
 		}
 		return;
 	}
-	bool was_paused = paused;
+	bool was_paused = paused || (stopped_ms > 0 && now_ms() - stopped_ms > TRACK_GAP_MS);
 	paused = false;
+	stopped_ms = 0;
 	if (!sleeptimer_armed()) {
 		return;
 	}

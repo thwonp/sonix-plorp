@@ -36,9 +36,10 @@ void sleeptimer_set_resets(bool on);
 // Switched on and given a length.
 bool sleeptimer_armed(void);
 
-// Told by the player at every change of playback state. Stopped is not a
+// Told by the player at every change of playback state. A short stop is not a
 // pause: the gap between two tracks reads as stopped, and must not begin a
-// new stretch; it holds what is left, as a pause does with resets off.
+// new stretch; it holds what is left. A stop of more than five seconds (the
+// queue ran out, and somebody came back) counts as a pause.
 typedef enum {
 	SLEEPTIMER_STOPPED,
 	SLEEPTIMER_PAUSED,
