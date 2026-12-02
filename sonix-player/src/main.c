@@ -44,7 +44,6 @@
 #include "src/system/input/keymap.h"
 #include "src/system/gearboy/gbdb.h"
 #include "src/system/gearboy/gearboy.h"
-#include "src/system/remote/sonixlink.h"
 #include "src/system/core/panel.h"
 #include "src/system/streaming/msrvcache.h"
 #include "src/system/streaming/msrvdl.h"
@@ -2139,14 +2138,6 @@ int main(int argc, char **argv) {
 		char db_path[600];
 		snprintf(db_path, sizeof(db_path), "%s/.local/library.db", db_root);
 		library_open(db_path);
-		// The same file the app downloads: one index, served as it is.
-		sonixlink_set_db_path(db_path);
-
-		// The thumbnails the player has already made for its own lists: the app
-		// downloads that same file rather than having a second one built for it.
-		char thumbs_path[600];
-		snprintf(thumbs_path, sizeof(thumbs_path), "%s/.local/thumbnails", db_root);
-		sonixlink_set_thumbs_path(thumbs_path);
 
 		// The audiobook index lives beside it, in its own file.
 		snprintf(db_path, sizeof(db_path), "%s/.local/audiobooks.db", db_root);
@@ -2206,9 +2197,6 @@ int main(int argc, char **argv) {
 	// its first line.
 	btlog_init();
 	bluetooth_init();
-	// Its worker starts here but stays idle: no socket is opened until the
-	// switch is on, which the same config read decides.
-	sonixlink_init();
 
 	// The sleep timers, as they were left. Before the interface: the music,
 	// audiobook and podcast pages read their switch and their wheels while

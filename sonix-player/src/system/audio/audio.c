@@ -4618,10 +4618,6 @@ static bool external_open_locked(void) {
 	return true;
 }
 
-bool audio_external_begin(int sample_rate, int channels, int bits) {
-	return audio_external_begin_latency(sample_rate, channels, bits, 0);
-}
-
 // Under external_lock, which it lets go of while it waits. Gives the holder up
 // to `ms` to close the PCM after being asked, and says whether it did.
 static bool external_wait_closed(int ms) {

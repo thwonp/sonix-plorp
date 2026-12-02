@@ -282,8 +282,7 @@ static void *worker(void *arg) {
 // Answers the player's "what is it" questions, and nothing else, so none waits
 // behind a decode. It reads a picture and hashes it -- or finds the answer in
 // the cache's table -- which is a fraction of what decoding one costs; what it
-// shares with the decodes (the cache, the mapped pictures) is already locked
-// for the sonixlink threads that read the same files.
+// shares with the decodes (the cache, the mapped pictures) is already locked.
 static void *id_worker(void *arg) {
 	(void)arg;
 	thread_be_low_priority("coverid");

@@ -205,7 +205,7 @@ bool audio_output_is_bluetooth(void);
 // The Bluetooth receiver, the emulator, Flappy Bird and the metronome hand over
 // raw frames for the player to put out.
 //
-// Stop local playback before calling begin(): one PCM takes one writer.
+// Stop local playback before calling a begin: one PCM takes one writer.
 // Frames are interleaved in the format `bits` asked for, and `count` is frames,
 // not bytes -- 32-bit stereo is eight bytes a frame.
 // ---------------------------------------------------------------------------
@@ -215,10 +215,8 @@ bool audio_output_is_bluetooth(void);
 // back.
 bool audio_external_wanted(void);
 
-bool audio_external_begin(int sample_rate, int channels, int bits);
-
-// The same, but stating how deep the buffer must be. `buffer_ms` of 0 means the
-// usual depth (~750 ms), which is exactly what begin() above does.
+// Opens the output for frames of this format. `buffer_ms` is how deep the
+// buffer must be; 0 means the usual depth (~750 ms).
 //
 // Needed by the emulator, which has the opposite problem to the one the 750 ms
 // solve: a game must sound the button press now, and the short buffer doubles
@@ -228,7 +226,7 @@ bool audio_external_begin_latency(int sample_rate, int channels, int bits, int b
 
 // begin_latency() for a source that gives the output up to anyone: the
 // metronome. It does not share a PCM another source holds (that one is asked
-// back first, and false comes back if it is not), and a later begin() from any
+// back first, and false comes back if it is not), and a later begin from any
 // other source sets audio_external_wanted() and waits for it to end before
 // opening its own.
 bool audio_external_begin_yielding(int sample_rate, int channels, int bits, int buffer_ms);

@@ -78,8 +78,6 @@ static int link_missing_ticks;
 // alone would show a live server with the Wi-Fi off.
 static bool wifi_has_address(void) { return wifi_interface_address(NULL, 0); }
 
-// What every other wireless page asks, and the reason they all get this right:
-// SonixLink decides by this and nothing else.
 static bool wifi_is_connected(void) {
 	wifi_status_t status;
 	wifi_get_status(&status);

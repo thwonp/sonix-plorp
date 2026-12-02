@@ -32,7 +32,6 @@
 #include "src/gui/ebook/ebooksettings.h"
 #include "src/gui/settings/processespage.h"
 #include "src/gui/library/libraryscan.h"
-#include "src/gui/wireless/sonixlink.h"
 #include "src/gui/gearboy/gearboypage.h"
 #include "src/gui/gearboy/gearboysettings.h"
 #include "src/gui/flappybird/flappybird.h"
@@ -617,7 +616,6 @@ void gui_init(gui_config_t *cfg) {
 	btreceiverpage_screen = lv_obj_create(NULL);
 	airpodspage_screen = lv_obj_create(NULL);
 	wifitransfer_screen = lv_obj_create(NULL);
-	sonixlink_screen = lv_obj_create(NULL);
 	tailscale_screen = lv_obj_create(NULL);
 	morepage_screen = lv_obj_create(NULL);
 	filespage_screen = lv_obj_create(NULL);
@@ -654,7 +652,6 @@ void gui_init(gui_config_t *cfg) {
 	// page to open on a long press.
 	wifisettings_init(cfg);
 	wifitransfer_page_init(cfg); // after wifisettings: its "no Wi-Fi" row points there
-	sonixlink_page_init(cfg);	 // likewise
 	tailscale_page_init(cfg);	 // likewise
 	airpodspage_init(cfg);		 // before btaudio: its AirPods row points at this page
 	btaudio_init(cfg);			 // before btsettings: its gear points at this page
@@ -744,7 +741,7 @@ void gui_init(gui_config_t *cfg) {
 		wireless_screen,
 		wifisettings_screen,
 		btsettings_screen, btaudio_screen,	 airpodspage_screen, streaming_screen,
-		sonixlink_screen,	 tailscale_screen,	 morepage_screen,	  gearboypage_screen, metronomepage_screen,
+		tailscale_screen,	 morepage_screen,	  gearboypage_screen, metronomepage_screen,
 	};
 	for (size_t i = 0; i < sizeof(back_swipe_screens) / sizeof(back_swipe_screens[0]); i++) {
 		switcher_attach_back_gesture(back_swipe_screens[i]);

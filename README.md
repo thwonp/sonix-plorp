@@ -515,7 +515,7 @@ sonix-player/
 │   │   │   ├── shell/               28 files: theme, screen switcher, status bar, control centre,
 │   │   │   │                        keyboard, popups, toasts, settings rows, first start, icons.c
 │   │   │   ├── streaming/           Jellyfin/Plex and podcast pages, OPML import
-│   │   │   └── wireless/            Wi-Fi, file transfer, SonixLink, Tailscale
+│   │   │   └── wireless/            Wi-Fi, file transfer, Tailscale
 │   │   │
 │   │   ├── system/                  
 │   │   │   ├── audio/               ALSA, volume, filter chain, USB audio, headset
@@ -533,7 +533,6 @@ sonix-player/
 │   │   │   │                        LRCLIB, play counts
 │   │   │   ├── net/                 HTTP, TLS, mDNS, transfer page
 │   │   │   ├── playback/            queue, play history, device state, audiobooks, sleep timers
-│   │   │   ├── remote/              SonixLink
 │   │   │   └── streaming/           Jellyfin/Plex and podcast clients, downloads, OPML, caches
 
 │   │   │

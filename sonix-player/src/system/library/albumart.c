@@ -1128,14 +1128,6 @@ static bool find_first_track(const char *dirpath, char *out_name, size_t out_siz
 	return found;
 }
 
-bool albumart_load_for_dir(const char *dirpath, albumart_t *out) {
-	for (int i = 0; i < ALBUMART_CANDIDATES; i++) {
-		if (albumart_load_dir_candidate(dirpath, i, out))
-			return true;
-	}
-	return false;
-}
-
 bool albumart_load_dir_candidate(const char *dirpath, int index, albumart_t *out) {
 	memset(out, 0, sizeof(*out));
 
@@ -1155,14 +1147,6 @@ bool albumart_load_dir_candidate(const char *dirpath, int index, albumart_t *out
 	char track_path[1300];
 	snprintf(track_path, sizeof(track_path), "%s/%s", dirpath, track_name);
 	return read_embedded(track_path, out);
-}
-
-bool albumart_load_for_file(const char *filepath, albumart_t *out) {
-	for (int i = 0; i < ALBUMART_CANDIDATES; i++) {
-		if (albumart_load_candidate(filepath, i, out))
-			return true;
-	}
-	return false;
 }
 
 bool albumart_load_candidate(const char *filepath, int index, albumart_t *out) {

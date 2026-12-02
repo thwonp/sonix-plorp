@@ -22,7 +22,6 @@
 #include "src/system/library/audiobookdb.h"
 #include "src/system/device/clock.h"
 #include "src/system/playback/device_state.h"
-#include "src/system/remote/sonixlink.h"
 #include "src/system/streaming/msrvcache.h"
 #include "src/system/streaming/msrvdl.h"
 #include "src/system/streaming/msrvsync.h"
@@ -624,7 +623,7 @@ static bool wifi_in_use(void) {
 	// A scan or a connect in flight counts as use: parking the radio out from
 	// under wpa_supplicant mid-association leaves the driver to sort out a
 	// teardown it did not expect.
-	return wifi_busy() || wifi_scan_running() || streaming_playback_active() || sonixlink_get_enabled() ||
+	return wifi_busy() || wifi_scan_running() || streaming_playback_active() ||
 		   wifitransfer_get_enabled() ||
 		   msrvcache_downloading(NULL, 0, NULL, 0) || msrvcache_network_wanted() || msrvdl_busy() ||
 		   msrvsync_network_wanted() ||
@@ -655,12 +654,9 @@ static void park_wifi_now(void) {
 // Bluetooth's own "the point rather than an idle drain": a sink being written
 // to, a link that is up at all, a scan or a pairing in flight. A radio with
 // nothing on the other end of it is worth exactly as much off as on.
-//
-// SonixLink switched on counts, as it does for the Wi-Fi radio: a phone can
-// reach it over Bluetooth, and a parked radio is one the phone cannot find.
 static bool bluetooth_in_use(void) {
 	return bluetooth_audio_active() || bluetooth_connected_device(NULL) || bluetooth_scan_running() ||
-		   bluetooth_busy() || sonixlink_get_enabled();
+		   bluetooth_busy();
 }
 
 // Whether the player has anything on. This is what holds the shutdown timer at
@@ -684,7 +680,6 @@ static bool player_is_busy(bool playing, uint32_t input_idle) {
 		   gearboy_running() ||					   // the emulator
 		   library_scan_running() ||			   // a scan, which is also writing to the card
 		   audiobookdb_scan_running() || wifitransfer_running() ||
-		   sonixlink_is_connected() || // a phone driving the player, not a switch left on
 		   podcastcache_downloading_id() > 0 ||
 		   msrvcache_downloading(NULL, 0, NULL, 0) || msrvdl_busy() || abs_download_busy() || ota_busy(); // a firmware update being fetched
 }
@@ -1916,4 +1911,3 @@ void power_init(const power_config_t *cfg, lv_display_t *disp) {
 		   g_mem_enabled ? "TEST" : "no", (unsigned long)mem_secs);
 }
 
-bool power_radios_parked(void) { return g_wifi_parked || g_bt_parked; }

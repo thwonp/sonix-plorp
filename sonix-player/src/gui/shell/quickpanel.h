@@ -54,7 +54,6 @@ typedef enum {
 	QP_BTN_FADE,
 	QP_BTN_GAIN,
 	QP_BTN_LINEOUT,
-	QP_BTN_SONIXLINK,
 	QP_BTN_PEQ,
 	// One per sleep timer, because there are three of them and switching off
 	// "the sleep timer" from here must not switch off somebody else's: a book

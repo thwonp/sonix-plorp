@@ -34,25 +34,16 @@ typedef struct {
 // How many places a cover can come from, for the candidate loaders below.
 #define ALBUMART_CANDIDATES 2
 
-// Finds the cover art for an audio file. Tries the picture embedded in the
-// file's tags first (ID3v2 APIC for MP3, .dsf, AIFF and WAV, PICTURE block for FLAC,
-// METADATA_BLOCK_PICTURE / COVERART for OGG and Opus, `covr` for MP4/ALAC, the
-// APEv2 cover item for WavPack and APE),
-// then falls back to a cover image file sitting in the same folder (cover.jpg,
-// folder.jpg, front.png, ...). Returns true and fills `out` on success; `out`
-// is left zeroed otherwise.
-bool albumart_load_for_file(const char *filepath, albumart_t *out);
-
-// Same, but only looks for a cover image file inside `dirpath`. Used for
-// folder rows in the file browser, where there is no single track to read.
-bool albumart_load_for_dir(const char *dirpath, albumart_t *out);
-
-// The same two sources, one at a time and best first (0 = the embedded
-// picture, 1 = a cover file in the folder; for a directory, 0 = the cover file,
-// 1 = the first track's embedded picture). The loaders above simply walk them
-// in order and stop at the first that yields bytes.
+// Finds the cover art for an audio file, one source at a time and best first:
+// 0 is the picture embedded in the file's tags (ID3v2 APIC for MP3, .dsf, AIFF
+// and WAV, PICTURE block for FLAC, METADATA_BLOCK_PICTURE / COVERART for OGG
+// and Opus, `covr` for MP4/ALAC, the APEv2 cover item for WavPack and APE), 1 a
+// cover image file sitting in the same folder (cover.jpg, folder.jpg,
+// front.png, ...). For a directory, 0 is the cover file and 1 the first
+// track's embedded picture. Fills `out` on success; `out` is left zeroed
+// otherwise.
 //
-// A caller that decodes what it gets wants the loop instead: a picture whose
+// One at a time because the caller decodes what it gets: a picture whose
 // bytes exist but cannot be decoded -- a progressive JPEG larger than the
 // device's decode budget, a truncated APIC -- must not hide the perfectly good
 // cover.jpg lying next to the track. Returns false when there is nothing at

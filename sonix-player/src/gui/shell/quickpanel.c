@@ -14,7 +14,6 @@
 #include "src/gui/nowplaying/player.h"
 #include "src/gui/shell/scrolltext.h"
 #include "src/gui/streaming/podcastpage.h"
-#include "src/gui/wireless/sonixlink.h"
 #include "src/gui/wireless/wifitransfer.h"
 #include "src/gui/shell/theme.h"
 #include "src/gui/shell/toast.h"
@@ -40,7 +39,6 @@
 #include "src/system/playback/sleeptimer.h"
 #include "src/system/device/power.h"
 #include "src/system/streaming/msrvsync.h"
-#include "src/system/remote/sonixlink.h"
 #include "src/system/net/wifi.h"
 
 #define PANEL_ANIM_MS 180
@@ -81,7 +79,6 @@ static lv_obj_t *mseb_btn, *eq_btn;
 static lv_obj_t *wifi_btn, *bt_btn;
 static lv_obj_t *fade_btn, *gain_btn;
 static lv_obj_t *lineout_btn;
-static lv_obj_t *sonixlink_btn;
 static lv_obj_t *peq_btn;
 static lv_obj_t *sleep_music_btn;
 static lv_obj_t *sleep_audiobook_btn;
@@ -113,7 +110,6 @@ static const char *const button_key[QP_BTN_COUNT] = {
 	[QP_BTN_FADE] = "fade",
 	[QP_BTN_GAIN] = "gain",
 	[QP_BTN_LINEOUT] = "lineout",
-	[QP_BTN_SONIXLINK] = "sonixlink",
 	[QP_BTN_PEQ] = "peq",
 	[QP_BTN_SLEEP_MUSIC] = "sleep_music",
 	[QP_BTN_SLEEP_AUDIOBOOK] = "sleep_audiobook",
@@ -130,7 +126,6 @@ static const char *const button_tag[QP_BTN_COUNT] = {
 	[QP_BTN_FADE] = "fade",
 	[QP_BTN_GAIN] = "gain",
 	[QP_BTN_LINEOUT] = "quickpanel_line_out",
-	[QP_BTN_SONIXLINK] = "sonixlink",
 	[QP_BTN_PEQ] = "peq",
 	[QP_BTN_SLEEP_MUSIC] = "quickpanel_sleep_music",
 	[QP_BTN_SLEEP_AUDIOBOOK] = "quickpanel_sleep_audiobook",
@@ -893,13 +888,13 @@ static uint8_t parse_list(const char *saved, uint8_t *out, uint8_t cap, bool *pl
 // The layout the config file is written in.
 //
 //   1  no grid and no list of the ones left out; every button was in the panel
-//   2  a visible list and a hidden list, crossfade out and SonixLink in its place
+//   2  a visible list and a hidden list, crossfade out
 //   3  a grid of eight places that can be empty
 //   4  a grid of sixteen places, written without the empty ones at its end and
 //      split over two keys each (see QP_LIST_SPLIT)
 //
 // A file older than the current version is brought forward on the way in: at 1
-// crossfade leaves the panel and SonixLink takes the place it had, and below 4
+// crossfade leaves the panel, and below 4
 // the list is poured into the first eight places, anything past the eighth
 // going out with the rest. The other eight start empty: the panel a file of
 // that age describes is the panel it keeps.
@@ -955,24 +950,15 @@ static void order_load(void) {
 	}
 
 	if (saved_version < 2) {
-		// Crossfade out, SonixLink into the place it held. By name and not by
-		// index, because the saved order is the user's and not the built-in one.
+		// Crossfade out. By name and not by index, because the saved order is
+		// the user's and not the built-in one.
 		for (int i = 0; i < line_n; i++) {
 			if (line[i] != QP_BTN_FADE) {
 				continue;
 			}
-			line[i] = QP_BTN_SONIXLINK;
+			memmove(&line[i], &line[i + 1], (size_t)(line_n - i - 1));
+			line_n--;
 			hidden[hidden_n++] = QP_BTN_FADE;
-
-			// SonixLink was appended a moment ago as an unmentioned button; now
-			// that it has a place of its own, that copy has to go.
-			for (int j = i + 1; j < line_n; j++) {
-				if (line[j] == QP_BTN_SONIXLINK) {
-					memmove(&line[j], &line[j + 1], (size_t)(line_n - j - 1));
-					line_n--;
-					break;
-				}
-			}
 			break;
 		}
 	}
@@ -1047,8 +1033,6 @@ static lv_obj_t *button_widget(quickpanel_button_t which) {
 		return gain_btn;
 	case QP_BTN_LINEOUT:
 		return lineout_btn;
-	case QP_BTN_SONIXLINK:
-		return sonixlink_btn;
 	case QP_BTN_PEQ:
 		return peq_btn;
 	case QP_BTN_SLEEP_MUSIC:
@@ -1257,8 +1241,6 @@ const lv_image_dsc_t *quickpanel_button_icon(quickpanel_button_t button) {
 		return &icon_low_gain;
 	case QP_BTN_LINEOUT:
 		return &icon_lineout;
-	case QP_BTN_SONIXLINK:
-		return &icon_sonixlink_quick;
 	case QP_BTN_PEQ:
 		return &icon_peq_quick;
 	case QP_BTN_SLEEP_MUSIC:
@@ -1350,7 +1332,6 @@ static void refresh_audio_buttons(void) {
 	circle_button_set_on(wifi_btn, wifi_get_enabled());
 	circle_button_set_on(bt_btn, bluetooth_get_enabled());
 	circle_button_set_on(fade_btn, musicsettings_fade_enabled());
-	circle_button_set_on(sonixlink_btn, sonixlink_get_enabled());
 	circle_button_set_on(peq_btn, peq_get_enabled());
 	circle_button_set_on(sleep_music_btn, sleep_timer_armed(SLEEPTIMER_MUSIC));
 	circle_button_set_on(sleep_audiobook_btn, sleep_timer_armed(SLEEPTIMER_AUDIOBOOK));
@@ -1540,28 +1521,6 @@ static void fade_clicked_cb(lv_event_t *e) {
 		return;
 	}
 	musicsettings_set_fade_enabled(!musicsettings_fade_enabled());
-	toggled();
-}
-
-// SonixLink, same contract as the radios: a tap switches the server on or off,
-// a hold opens its page, which is where the address and the port are. A server
-// with no network to listen on is a lit circle that means nothing, so it needs
-// one.
-static void sonixlink_clicked_cb(lv_event_t *e) {
-	(void)e;
-	if (long_press_consumed) {
-		long_press_consumed = false;
-		return;
-	}
-
-	bool want = !sonixlink_get_enabled();
-	// Bluetooth carries it too, for a paired phone: Wi-Fi is needed only when
-	// Bluetooth is off.
-	if (want && !bluetooth_get_enabled() && network_needed("sonixlink_needs_wifi_or_bluetooth")) {
-		return;
-	}
-
-	sonixlink_set_enabled(want);
 	toggled();
 }
 
@@ -1916,10 +1875,6 @@ void quickpanel_init(gui_config_t *cfg) {
 	// long press either -- there is no page behind it.
 	lineout_btn = make_circle_button(row, &icon_lineout);
 	lv_obj_add_event_cb(lineout_btn, lineout_clicked_cb, LV_EVENT_CLICKED, NULL);
-
-	sonixlink_btn = make_circle_button(row, &icon_sonixlink_quick);
-	lv_obj_add_event_cb(sonixlink_btn, sonixlink_clicked_cb, LV_EVENT_CLICKED, NULL);
-	lv_obj_add_event_cb(sonixlink_btn, open_page_cb, LV_EVENT_LONG_PRESSED, sonixlink_screen);
 
 	peq_btn = make_circle_button(row, &icon_peq_quick);
 	lv_obj_add_event_cb(peq_btn, peq_clicked_cb, LV_EVENT_CLICKED, NULL);

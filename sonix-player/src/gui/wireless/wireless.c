@@ -4,7 +4,6 @@
 
 #include "src/gui/bluetooth/btsettings.h"
 #include "src/gui/shell/gridpage.h"
-#include "src/gui/wireless/sonixlink.h"
 #include "src/gui/wireless/tailscalepage.h"
 #include "src/gui/shell/icons.h"
 #include "src/gui/shell/settingsrow.h"
@@ -18,7 +17,6 @@ void wireless_init(gui_config_t *cfg) {
 		{"wi_fi", &icon_menu_wifi_settings, &wifisettings_screen, NULL},
 		{"bluetooth", &icon_menu_bluetooth, &btsettings_screen, NULL},
 		{"transfer", &icon_menu_wifi_transfer, &wifitransfer_screen, NULL},
-		{"sonixlink", &icon_menu_sonixlink, &sonixlink_screen, NULL},
 		{"tailscale", &icon_menu_tailscale, &tailscale_screen, NULL},
 	};
 

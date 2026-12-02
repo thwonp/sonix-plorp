@@ -26,7 +26,6 @@
 #include "src/system/device/led.h"
 #include "src/system/streaming/podcastcache.h"
 #include "src/system/device/power.h"
-#include "src/system/remote/sonixlink.h"
 #include "src/system/device/usb.h"
 #include "src/system/audio/usbdac.h"
 #include "src/system/net/wifi.h"
@@ -99,9 +98,7 @@ static lv_obj_t *hp_icon; // headphone jack indicator: hidden / theme / gold
 static lv_obj_t *play_icon;		 // play/pause indicator: hidden when nothing is loaded
 static lv_obj_t *library_icon;	 // Detect changes at work, or just done
 static lv_timer_t *library_timer; // takes the check glyph away
-static lv_obj_t *sonixlink_icon; // shown while a phone is driving the player
 static void refresh_play_icon(const device_state_t *state);
-static void refresh_sonixlink_icon(void);
 static lv_obj_t *clock_label;
 static lv_obj_t *bt_icon;   // bluetooth, leftmost of the right-hand group
 static lv_obj_t *wifi_icon; // wifi, between bluetooth and the charge percentage
@@ -472,25 +469,6 @@ void topbar_refresh_radios(void) {
 				lv_obj_remove_local_style_prop(bt_icon, LV_STYLE_IMAGE_RECOLOR_OPA, 0);
 			}
 		}
-	}
-
-	// The phone rides the same poll: it is a radio too, and two seconds is soon
-	// enough for something that only changes when someone opens the app.
-	refresh_sonixlink_icon();
-}
-
-// The SonixLink logo: there while a phone has asked for something recently, gone
-// when nothing has. Tied to the traffic and not to the switch, which says only
-// that the player is listening -- the bar reports what is happening, not what is
-// possible.
-static void refresh_sonixlink_icon(void) {
-	if (!sonixlink_icon) {
-		return;
-	}
-	if (sonixlink_is_connected()) {
-		lv_obj_set_hidden(sonixlink_icon, false);
-	} else {
-		lv_obj_set_hidden(sonixlink_icon, true);
 	}
 }
 
@@ -903,15 +881,6 @@ void topbar_init(gui_config_t *cfg) {
 	lv_obj_add_style(library_icon, &theme_style_icon, 0);
 	lv_obj_set_hidden(library_icon, true);
 
-	// And right of that, the SonixLink logo while a phone is on the other end.
-	// Alongside play/pause rather than in place of it: the phone is driving this
-	// player, not taking the sound away from it, so what the DAC is doing stays
-	// true and this only adds who is asking.
-	sonixlink_icon = lv_image_create(container_left);
-	lv_image_set_src(sonixlink_icon, &icon_sonixlink_status);
-	lv_obj_add_style(sonixlink_icon, &theme_style_icon, 0);
-	lv_obj_set_hidden(sonixlink_icon, true);
-
 	// The right-hand group: radios, charge percentage and battery, packed to the
 	// right edge.
 	container_right = lv_obj_create(top_bar);
@@ -999,7 +968,7 @@ void topbar_init(gui_config_t *cfg) {
 	// until a tinted page is shown (topbar_tint_on_screen).
 	lv_style_init(&tint_text_style);
 	lv_style_init(&tint_icon_style);
-	lv_obj_t *tinted_icons[] = {vol_icon, hp_icon, play_icon, library_icon, sonixlink_icon, bt_icon, wifi_icon};
+	lv_obj_t *tinted_icons[] = {vol_icon, hp_icon, play_icon, library_icon, bt_icon, wifi_icon};
 	for (size_t i = 0; i < sizeof(tinted_icons) / sizeof(tinted_icons[0]); i++) {
 		lv_obj_add_style(tinted_icons[i], &tint_icon_style, 0);
 	}

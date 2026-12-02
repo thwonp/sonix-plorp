@@ -811,9 +811,6 @@ void set_volume(long volume) {
 	printf("set volume to raw %ld\n", current_volume);
 }
 
-// returns the last volume value set via set_volume()/change_volume()
-long get_volume(void) { return current_volume; }
-
 // ---------------------------------------------------------------------------
 // Two volumes, one knob
 //

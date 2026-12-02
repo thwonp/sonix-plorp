@@ -187,7 +187,7 @@ static const char *const SCHEMA_COLUMNS[] = {
 	"ALTER TABLE MEDIA_TABLE ADD COLUMN disc INT",
 	// Whose album the track is on (album_key(), or the key album_join() gave
 	// it), written down with the track. Every query that tells albums apart
-	// reads this column, and so does the SonixLink app on the phone.
+	// reads this column.
 	"ALTER TABLE MEDIA_TABLE ADD COLUMN album_key TEXT",
 	"ALTER TABLE MEDIA_TABLE ADD COLUMN duration INT",
 	"ALTER TABLE ALBUM_TABLE ADD COLUMN sortkey TEXT",

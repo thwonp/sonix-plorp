@@ -71,9 +71,6 @@ ICONS = [
     # player's filled play/pause are too heavy at bar size.
     ("play-status.svg", "play_status", 26),
     ("pause-status.svg", "pause_status", 26),
-    # The same place when a phone is playing rather than the player. It
-    # replaces play/pause instead of joining them, and shares their size.
-    ("sonixlink-status.svg", "sonixlink_status", 26),
     # Detect changes, beside play/pause: looking over the card, then done.
     ("database-search.svg", "library_checking", 26),
     ("database-check.svg", "library_checked", 26),
@@ -187,9 +184,6 @@ ICONS = [
     ("low-gain.svg", "low_gain", 46),
     ("high-gain.svg", "high_gain", 46),
     ("peq.svg", "peq_quick", 46),
-    # SonixLink carries the same drawing as its status bar glyph at circle
-    # size: the toggle and the symbol it raises must read as one thing.
-    ("sonixlink-status.svg", "sonixlink_quick", 46),
     # Wi-Fi transfer: a folder with the two arrows of a sync, since the tile's
     # own drawing is a coloured square.
     ("wifi-transfer-quick.svg", "wifi_transfer_quick", 46),
@@ -379,9 +373,8 @@ COLOR_ICONS = [
     ("hifi-quality.svg", "quality_hifi", 26),
     ("dsd-quality.svg", "quality_dsd", 26),
 
-    # The three pages where the player stops being a player.
+    # The two pages where the player stops being a player.
     ("dac-icon-page.png", "dac_page", 200),
-    ("sonixlink-icon-page.png", "sonixlink_page", 200),
     ("bluetooth-receiver-icon-page.png", "bluetooth_receiver_page", 200),
 
     ("music.png", "menu_music", MAIN_MENU_ICON_SIZE),
@@ -402,7 +395,6 @@ COLOR_ICONS = [
     ("wifi-settings.png", "menu_wifi_settings", SECTION_ICON_SIZE),
     ("bluetooth.png", "menu_bluetooth", SECTION_ICON_SIZE),
     ("wifi-transfer.png", "menu_wifi_transfer", SECTION_ICON_SIZE),
-    ("sonixlink.png", "menu_sonixlink", SECTION_ICON_SIZE),
     ("tailscale.png", "menu_tailscale", SECTION_ICON_SIZE),
     # The Streaming section's own grid.
     ("podcast.png", "menu_podcast", SECTION_ICON_SIZE),
