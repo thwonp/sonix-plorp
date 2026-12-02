@@ -66,7 +66,6 @@ extern const lv_image_dsc_t icon_sort_year_asc;
 extern const lv_image_dsc_t icon_sort_year_desc;
 extern const lv_image_dsc_t icon_sort_played;
 extern const lv_image_dsc_t icon_sort_series;
-extern const lv_image_dsc_t icon_album_corner;
 extern const lv_image_dsc_t icon_album_big;
 extern const lv_image_dsc_t icon_circle_play;
 extern const lv_image_dsc_t icon_ellipsis_vertical;

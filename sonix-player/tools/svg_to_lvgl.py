@@ -124,7 +124,6 @@ ICONS = [
     # series by the number of each book in it.
     ("history.svg", "sort_played", 34),
     ("list-ordered.svg", "sort_series", 34),
-    ("album.svg", "album_corner", 34),  # built, and currently unused
     # Cover Flow draws this in a 210 px square where a cover is missing.
     ("album.svg", "album_big", 96),
     ("circle-play.svg", "circle_play", 34),
