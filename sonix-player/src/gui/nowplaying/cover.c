@@ -1497,24 +1497,6 @@ bool cover_load_image_file(const char *path, int box_w, int box_h, cover_fit_t f
 	return ok;
 }
 
-// A picture that is already in memory. The EPUB shelf is the caller: a book's
-// cover is a member of its ZIP, so there is no file to open -- and writing one
-// out just to read it back would put a temporary file on the card for every
-// book on the shelf.
-bool cover_load_image_memory(const void *data, size_t size, int box_w, int box_h, cover_fit_t fit,
-							 cover_image_t *out) {
-	if (!out) {
-		return false;
-	}
-	memset(out, 0, sizeof(*out));
-	if (!data || !size || size > ALBUMART_MAX_BYTES) {
-		return false;
-	}
-
-	image_request_t req = {.w = box_w, .h = box_h, .fit = fit, .backdrop = false};
-	return build_images_safely((const uint8_t *)data, size, &req, 1, out);
-}
-
 bool cover_load_screensaver_images(const char *path, int w, int h, cover_image_t *image_out, int strip_w,
 								  int strip_h, cover_image_t *strip_out) {
 	if (image_out)
@@ -1891,14 +1873,8 @@ static bool thumb_db_prepare_schema(sqlite3 *db) {
 					 " w INTEGER NOT NULL,"
 					 " h INTEGER NOT NULL,"
 					 " pixels BLOB);"
-					 // The EPUB shelf's covers, with the title read from the
-					 // same opening of the book (see cover_book_cached).
-					 "CREATE TABLE IF NOT EXISTS books("
-					 " key TEXT PRIMARY KEY,"
-					 " title TEXT,"
-					 " w INTEGER NOT NULL,"
-					 " h INTEGER NOT NULL,"
-					 " pixels BLOB);"
+					 // The e-book reader's covers, from before it was removed.
+					 "DROP TABLE IF EXISTS books;"
 					 // The player's cover, one row per picture and size, and
 					 // the picture of each track that carries its own (see
 					 // the player's cover below).
@@ -2317,108 +2293,6 @@ bool cover_thumb_load(const char *path, bool is_dir, int size, cover_image_t *ou
 	}
 
 	return built == COVER_BUILD_OK;
-}
-
-// ---------------------------------------------------------------------------
-// book covers
-// ---------------------------------------------------------------------------
-
-// The largest box a book cover is kept for: the shelf's tiles on either panel
-// are well inside it, and a page asking for something bigger decodes it.
-#define BOOK_DISK_MAX_W 512
-#define BOOK_DISK_MAX_H 768
-
-// A book without a cover is a row with no width, its height this epoch; one
-// from another epoch is a miss.
-#define BOOK_NONE_EPOCH 1
-
-// FNV-1a over the book's path, size and modification time and the box: a book
-// replaced or rewritten is a new key, and the old row is simply never asked for.
-static bool book_key(char *out, size_t out_size, const char *path, int box_w, int box_h) {
-	if (!path || box_w <= 0 || box_h <= 0 || box_w > BOOK_DISK_MAX_W || box_h > BOOK_DISK_MAX_H) {
-		return false;
-	}
-	struct stat st;
-	if (stat(path, &st) != 0) {
-		return false;
-	}
-	char material[700];
-	snprintf(material, sizeof(material), "book|%s|%d|%d|%lld|%lld", path, box_w, box_h, (long long)st.st_mtime,
-			 (long long)st.st_size);
-	uint64_t h = 1469598103934665603ULL;
-	for (const char *p = material; *p; p++) {
-		h ^= (uint8_t)*p;
-		h *= 1099511628211ULL;
-	}
-	snprintf(out, out_size, "%016llx", (unsigned long long)h);
-	return true;
-}
-
-bool cover_book_cached(const char *path, int box_w, int box_h, cover_image_t *out, bool *has_cover, char *title,
-					   size_t title_size) {
-	memset(out, 0, sizeof(*out));
-	*has_cover = false;
-	if (title && title_size) {
-		title[0] = '\0';
-	}
-	char key[32];
-	if (!book_key(key, sizeof(key), path, box_w, box_h)) {
-		return false;
-	}
-
-	bool hit = false;
-	pthread_mutex_lock(&thumb_db_lock);
-	sqlite3_stmt *stmt = NULL;
-	if (thumb_db && sqlite3_prepare_v2(thumb_db, "SELECT title, w, h, pixels FROM books WHERE key = ?1", -1, &stmt,
-									   NULL) == SQLITE_OK) {
-		sqlite3_bind_text(stmt, 1, key, -1, SQLITE_STATIC);
-		if (sqlite3_step(stmt) == SQLITE_ROW) {
-			int w = sqlite3_column_int(stmt, 1);
-			int h = sqlite3_column_int(stmt, 2);
-			if (w == 0) {
-				hit = h == BOOK_NONE_EPOCH;
-			} else {
-				hit = image_from_column(stmt, 3, w, h, out);
-				*has_cover = hit;
-			}
-			const char *text = (const char *)sqlite3_column_text(stmt, 0);
-			if (hit && title && title_size && text) {
-				snprintf(title, title_size, "%s", text);
-			}
-		}
-		sqlite3_finalize(stmt);
-	}
-	pthread_mutex_unlock(&thumb_db_lock);
-	return hit;
-}
-
-void cover_book_store(const char *path, int box_w, int box_h, const cover_image_t *cover, const char *title) {
-	char key[32];
-	if (!book_key(key, sizeof(key), path, box_w, box_h)) {
-		return;
-	}
-	pthread_mutex_lock(&thumb_db_lock);
-	sqlite3_stmt *stmt = NULL;
-	if (thumb_db && sqlite3_prepare_v2(thumb_db,
-									   "INSERT OR REPLACE INTO books(key, title, w, h, pixels) VALUES(?1, ?2, ?3, ?4, ?5)",
-									   -1, &stmt, NULL) == SQLITE_OK) {
-		sqlite3_bind_text(stmt, 1, key, -1, SQLITE_STATIC);
-		sqlite3_bind_text(stmt, 2, title ? title : "", -1, SQLITE_STATIC);
-		if (cover && cover->pixels) {
-			int w = (int)cover->dsc.header.w;
-			int h = (int)cover->dsc.header.h;
-			sqlite3_bind_int(stmt, 3, w);
-			sqlite3_bind_int(stmt, 4, h);
-			sqlite3_bind_blob(stmt, 5, cover->pixels, (int)((size_t)w * h * 2), SQLITE_STATIC);
-		} else {
-			sqlite3_bind_int(stmt, 3, 0);
-			sqlite3_bind_int(stmt, 4, BOOK_NONE_EPOCH);
-			sqlite3_bind_null(stmt, 5);
-		}
-		sqlite3_step(stmt); // a failure here only costs opening the book again
-		sqlite3_finalize(stmt);
-	}
-	pthread_mutex_unlock(&thumb_db_lock);
 }
 
 // ---------------------------------------------------------------------------

@@ -149,21 +149,9 @@ This is everything Sonix Plorp can do today on the HiBy **R1**.
 - **Your place follows you** - it is sent to the server when you pause and every 15 seconds, and taken from the server when another device moved on. Without Wi-Fi it waits and is sent later.
 - **Mark finished** or not, and **delete from the card** (your place stays on the server).
 
-## E-books
-
-> `.epub` files go in the `Ebook` folder.
-
-- EPUB 2 and 3, with covers, pictures, headings, lists, quotes and the table of contents.
-- Japanese books that are written vertically are shown vertically.
-- Text size, line spacing, word spacing and margins.
-- Three reading themes (Paper, Sepia, Night) and three page-turn animations.
-- **Bookmarks** - double tap the top of a page. Up to 64 per book.
-- **Reading bar** at the bottom with chapter, page, progress, battery and clock, each one optional.
-
 ## More
 
 - **File manager** - browse the card, create folders, rename, move, copy and delete. Pictures and text files open right there.
-- **Metronome** - 30 to 250 BPM, up to 7 beats per bar, and tap tempo.
 - **Game Boy** (Gearboy) - plays Game Boy and Game Boy Color games, with their real names, save states, five palettes, shaders and color correction.
   > ROMs go in `Games/GB` and `Games/GBC`. The boot ROMs (optional) go in `Games/Bios`: `dmg_boot.bin` and `cgb_boot.bin`.
 - **Flappy Bird**, with sounds.

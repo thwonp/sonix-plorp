@@ -202,18 +202,13 @@ bool audio_output_is_bluetooth(void);
 // ---------------------------------------------------------------------------
 // Playing audio the player did not decode
 //
-// The Bluetooth receiver, the emulator, Flappy Bird and the metronome hand over
+// The Bluetooth receiver, the emulator, Flappy Bird and the USB DAC hand over
 // raw frames for the player to put out.
 //
 // Stop local playback before calling a begin: one PCM takes one writer.
 // Frames are interleaved in the format `bits` asked for, and `count` is frames,
 // not bytes -- 32-bit stereo is eight bytes a frame.
 // ---------------------------------------------------------------------------
-
-// True once local playback, or another external source, has asked for the output since
-// this one began. The metronome checks it between writes and gives the output
-// back.
-bool audio_external_wanted(void);
 
 // Opens the output for frames of this format. `buffer_ms` is how deep the
 // buffer must be; 0 means the usual depth (~750 ms).
@@ -224,12 +219,6 @@ bool audio_external_wanted(void);
 // keep the pace of 59.73 frames per second.
 bool audio_external_begin_latency(int sample_rate, int channels, int bits, int buffer_ms);
 
-// begin_latency() for a source that gives the output up to anyone: the
-// metronome. It does not share a PCM another source holds (that one is asked
-// back first, and false comes back if it is not), and a later begin from any
-// other source sets audio_external_wanted() and waits for it to end before
-// opening its own.
-bool audio_external_begin_yielding(int sample_rate, int channels, int bits, int buffer_ms);
 int audio_external_write(const void *frames, int count);
 void audio_external_end(void);
 

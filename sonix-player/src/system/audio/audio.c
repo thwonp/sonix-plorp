@@ -426,11 +426,6 @@ static bool output_is_bluetooth(void) {
 // lost by it: there is no DAC to keep warm at that end of the link.
 static long paused_device_close_ms(void) { return output_is_bluetooth() ? 0 : PAUSED_DEVICE_CLOSE_MS; }
 
-// Set while the metronome waits for the output that a paused track still holds
-// (audio_external_begin_yielding): the pause hands it back at its next check
-// rather than when PAUSED_DEVICE_CLOSE_MS is up.
-static volatile bool paused_release_wanted;
-
 bool audio_output_is_bluetooth(void) { return output_is_bluetooth(); }
 
 // ---------------------------------------------------------------------------
@@ -1147,31 +1142,8 @@ static snd_pcm_t *gapless_take(int channels, int rate, int bits, snd_pcm_uframes
 	return pcm;
 }
 
-// The output as an external source holds it, and who to ask for it back. Both
-// are read in open_pcm_device() without external_lock: that pointer is what the
-// retry loop is about to find busy anyway, so a stale read costs at worst one
-// request that was not needed, or one that arrives a moment late.
+// The output as an external source holds it.
 static snd_pcm_t *external_pcm;
-// Set when anything else asks for the output while an external source holds
-// it (audio_external_wanted).
-static volatile bool external_wanted;
-// The holder gives way to anyone who asks (audio_external_begin_yielding).
-static bool external_yielding;
-
-// Asks whoever holds the output for it back, if anyone does. The request does
-// not block: the holder sees audio_external_wanted() within its own loop, and
-// the retry loop in open_pcm_device() is already built to wait out a device
-// that is busy for a moment.
-//
-// Never fires on the external path itself: audio_external_begin_latency() only
-// reaches open_pcm_device() with external_pcm still NULL.
-static void release_external_output(void) {
-	if (external_pcm) {
-		external_wanted = true;
-	}
-}
-
-bool audio_external_wanted(void) { return external_wanted; }
 
 static void bt_seek_probe_cancel(void);
 
@@ -1335,8 +1307,6 @@ static snd_pcm_t *open_pcm_device_now(int channels, int sample_rate, int bits_pe
 
 	// Not on the card while the route re-init after mem is powering it up.
 	alsa_wait_output_reinit();
-
-	release_external_output();
 
 	// A track change closes the old PCM and opens a new one back to back. On
 	// real hardware the close is not always instantaneous -- the driver can
@@ -2824,7 +2794,7 @@ static void play_wav_file(const char *filepath) {
 			if (entering) {
 				paused_at_ms = log_ms();
 			}
-			if (pcm_handle && (paused_release_wanted || (log_ms() - paused_at_ms) >= paused_device_close_ms())) {
+			if (pcm_handle && (log_ms() - paused_at_ms) >= paused_device_close_ms()) {
 				snd_pcm_close(pcm_handle);
 				pcm_handle = NULL;
 				pcm_device_open = false;
@@ -3516,7 +3486,7 @@ static void play_decoded_file(const char *filepath, decode_format_t format) {
 			if (entering) {
 				paused_at_ms = log_ms();
 			}
-			if (pcm_handle && (paused_release_wanted || (log_ms() - paused_at_ms) >= paused_device_close_ms())) {
+			if (pcm_handle && (log_ms() - paused_at_ms) >= paused_device_close_ms()) {
 				snd_pcm_close(pcm_handle);
 				pcm_handle = NULL;
 				pcm_device_open = false;
@@ -3963,7 +3933,6 @@ static void play_file(const char *filepath) {
 	if (!gapless_holding()) {
 		playback_follow(NULL);
 	}
-	release_external_output();
 	auto_set_output();
 
 	if (format == DECODE_FORMAT_UNKNOWN) {
@@ -4618,21 +4587,6 @@ static bool external_open_locked(void) {
 	return true;
 }
 
-// Under external_lock, which it lets go of while it waits. Gives the holder up
-// to `ms` to close the PCM after being asked, and says whether it did.
-static bool external_wait_closed(int ms) {
-	for (int waited = 0; external_pcm && waited < ms; waited += 10) {
-		pthread_mutex_unlock(&external_lock);
-		usleep(10 * 1000);
-		pthread_mutex_lock(&external_lock);
-	}
-	return !external_pcm;
-}
-
-// How long a holder that gives way is waited for: it notices between two
-// writes, a few tens of milliseconds.
-#define EXTERNAL_YIELD_WAIT_MS 1000
-
 bool audio_external_begin_latency(int sample_rate, int channels, int bits, int buffer_ms) {
 	// A PCM held by gapless occupies the DAC. Callers here want to open one of
 	// their own on the same device, and without this they find it busy right
@@ -4640,13 +4594,6 @@ bool audio_external_begin_latency(int sample_rate, int channels, int bits, int b
 	gapless_release();
 
 	pthread_mutex_lock(&external_lock);
-
-	// The metronome holds the output only until someone else wants it: asked,
-	// it closes, and this opens the PCM afresh on this source's own terms.
-	if (external_pcm && external_yielding) {
-		external_wanted = true;
-		external_wait_closed(EXTERNAL_YIELD_WAIT_MS);
-	}
 
 	if (external_pcm) {
 		pthread_mutex_unlock(&external_lock);
@@ -4662,7 +4609,6 @@ bool audio_external_begin_latency(int sample_rate, int channels, int bits, int b
 	// Remembered rather than merely used: a re-open after the headphones move
 	// has to ask for exactly the same stream. The buffer among them, because
 	// the emulator's short one is the whole of how it keeps time.
-	external_wanted = false;
 	external_rate = sample_rate;
 	external_channels = channels;
 	external_bits = bits;
@@ -4678,48 +4624,6 @@ bool audio_external_begin_latency(int sample_rate, int channels, int bits, int b
 
 	pthread_mutex_unlock(&external_lock);
 	return ok;
-}
-
-bool audio_external_begin_yielding(int sample_rate, int channels, int bits, int buffer_ms) {
-	// Never shares: a PCM some other source holds is asked back first, and if
-	// it does not come back the answer is no.
-	//
-	// Asked without external_lock held, as local playback asks: the holder
-	// takes its own locks to hand the PCM back.
-	pthread_mutex_lock(&external_lock);
-	bool held = external_pcm != NULL;
-	pthread_mutex_unlock(&external_lock);
-	if (held) {
-		release_external_output();
-		pthread_mutex_lock(&external_lock);
-		bool closed = external_wait_closed(EXTERNAL_YIELD_WAIT_MS * 2);
-		pthread_mutex_unlock(&external_lock);
-		if (!closed) {
-			fprintf(stderr, "audio: the output is held by another source; not shared\n");
-			return false;
-		}
-	}
-
-	// A track paused a moment ago keeps the device for a few seconds more;
-	// paused, it is not playing, so it is asked to give it back now.
-	pthread_mutex_lock(&audio_mutex);
-	bool paused_holding = playback_status == AUDIO_STATUS_PAUSED && pcm_device_open;
-	pthread_mutex_unlock(&audio_mutex);
-	if (paused_holding) {
-		paused_release_wanted = true;
-		for (int waited = 0; pcm_device_open && waited < EXTERNAL_YIELD_WAIT_MS; waited += 10) {
-			usleep(10 * 1000);
-		}
-		paused_release_wanted = false;
-	}
-
-	if (!audio_external_begin_latency(sample_rate, channels, bits, buffer_ms)) {
-		return false;
-	}
-	pthread_mutex_lock(&external_lock);
-	external_yielding = external_pcm != NULL;
-	pthread_mutex_unlock(&external_lock);
-	return true;
 }
 
 // Under external_lock. Re-opens when the headphones have moved, and says
@@ -4865,7 +4769,6 @@ void audio_external_end(void) {
 		snd_pcm_close(external_pcm);
 		external_pcm = NULL;
 		pcm_device_open = false;
-		external_yielding = false;
 		external_route = -1;
 		external_device[0] = '\0';
 		printf("audio: external source finished; device handed back (%u underruns)\n", external_underruns);

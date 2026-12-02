@@ -1148,7 +1148,7 @@ static void build_section_page(gui_config_t *cfg) {
 		gridpage_empty_panel(audiobooks_screen, cfg, &icon_book_headphones, "audiobook_no_database", section_scan_cb);
 
 	// The options, to their left the finished books, and to the left of those
-	// the bookmarks -- the same glyph the ebook shelf opens its bookmarks with.
+	// the bookmarks.
 	settingsrow_title_corner_slots(settingsrow_title(audiobooks_screen, cfg, "audiobooks"), cfg, 3);
 	lv_obj_t *options_btn = corner_button(audiobooks_screen, cfg, 0, &icon_music_settings, NULL);
 	lv_obj_add_event_cb(options_btn, switch_screen_cb, LV_EVENT_CLICKED, audiobooksettings_screen);

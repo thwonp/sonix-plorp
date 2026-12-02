@@ -116,7 +116,7 @@ usr/
         ├── language/                    English.ini
         ├── components/
         │   └── system-info.json         its device-name picks the player the simulator plays
-        ├── fonts/                       the interface faces, and ebook/ with Bookerly for the EPUB reader
+        ├── fonts/                       the interface faces
         └── gui/                         some of the .png assets the UI loads at runtime - the rest are inside the binary.
 ```
 
@@ -173,7 +173,6 @@ The device's buttons are on the keyboard:
 | `SONIX_SD_ROOT` | the folder standing in for the card |
 | `SONIX_PANEL` | the window size, e.g. `480x800` |
 | `SONIX_CONFIG` | where the settings file lives |
-| `SONIX_EBOOK_CONFIG` | the ebook reader's own settings file |
 | `SONIX_LANG_DIR` | the language directory, instead of the resource tree |
 | `SONIX_LOG` | write the log to a file |
 | `SONIX_BATTERY_CAPACITY`, `SONIX_BATTERY_STATUS` | two files to fake a battery |
@@ -289,8 +288,7 @@ assets/R1/
 │           ├── components/
 │           │   ├── system-info.json     required: names the player, and the packer writes to it
 │           │   └── GB*-Database.dat     the Game Boy ROM databases
-│           ├── fonts/               default.otf, bold.otf, then japanese, korean, thai, arabic and hebrew .otf, each with a -bold;
-│           │                        ebook/ holds Bookerly for the EPUB reader
+│           ├── fonts/               default.otf, bold.otf, then japanese, korean, thai, arabic and hebrew .otf, each with a -bold
 │           └── gui/                 some of the .png assets the UI loads at runtime (Flappy Bird, the remap pictures,
 │                                    the donation QR codes) - the rest are inside the binary.
 └── module_driver/                   the open-source modules and the changed load scripts
@@ -501,9 +499,8 @@ sonix-player/
 │   │   │   └── miniz/               reads a ROM straight out of a .zip
 │   │   │
 │   │   ├── gui/                     
-│   │   │   ├── audio/               EQ, PEQ, AutoEq, MSEB, the DAC page and the metronome
+│   │   │   ├── audio/               EQ, PEQ, AutoEq, MSEB and the DAC page
 │   │   │   ├── bluetooth/           pairing, codec, AirPods, receiver mode
-│   │   │   ├── ebook/               EPUB reader: pages, shelf, bar, bookmarks, themes
 │   │   │   ├── flappybird/          the game and its sounds
 │   │   │   ├── fonts/               the lv_font_t objects FreeType fills in at startup
 │   │   │   ├── gearboy/             game list, screen and button pad
@@ -525,7 +522,6 @@ sonix-player/
 │   │   │   ├── decode/              one file per format, plus the dispatcher and CUE handling
 │   │   │   ├── device/              power, screen, buttons, USB, storage, ADB, firmware and online
 │   │   │   │                        updates, LED, clock and time zones, boot logo, charging screen
-│   │   │   ├── ebook/               EPUB parsing: zip, XML, XHTML, CSS, OPF, arenas
 │   │   │   ├── gearboy/             the emulator's glue: input, ROM database, save states
 │   │   │   ├── image/               JPEG and PNG decoder
 │   │   │   ├── input/               key mapping, keyboard layouts, Japanese kana and kanji input
