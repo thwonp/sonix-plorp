@@ -32,8 +32,6 @@ static void open_artists(void) { medialist_open(tr("artists"), LIBRARY_LIST_ARTI
 static void open_album_artists(void) {
 	medialist_open(tr("music_album_artists"), LIBRARY_LIST_ALBUM_ARTISTS, LIBRARY_FILTER_NONE, NULL);
 }
-static void open_genres(void) { medialist_open(tr("music_genres"), LIBRARY_LIST_GENRES, LIBRARY_FILTER_NONE, NULL); }
-static void open_years(void) { medialist_open(tr("music_year"), LIBRARY_LIST_YEARS, LIBRARY_FILTER_NONE, NULL); }
 static void open_favourites(void) {
 	medialist_open(tr("favourites"), LIBRARY_LIST_FAVOURITES, LIBRARY_FILTER_NONE, NULL);
 }
@@ -66,8 +64,6 @@ static const struct {
 	[MUSIC_TILE_ARTISTS] = {"artists", {"artists", &icon_menu_artist, NULL, open_artists}},
 	[MUSIC_TILE_ALBUM_ARTISTS] = {"album_artists",
 								  {"music_album_artists", &icon_menu_album_artist, NULL, open_album_artists}},
-	[MUSIC_TILE_GENRES] = {"genres", {"music_genres", &icon_menu_genre, NULL, open_genres}},
-	[MUSIC_TILE_YEARS] = {"years", {"music_year", &icon_menu_year, NULL, open_years}},
 	[MUSIC_TILE_FAVOURITES] = {"favourites", {"favourites", &icon_menu_favourites, NULL, open_favourites}},
 	[MUSIC_TILE_MOST_PLAYED] = {"most_played",
 								{"music_most_played", &icon_menu_most_played, NULL, open_most_played}},

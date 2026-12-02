@@ -1112,12 +1112,7 @@ static void section_show(void) {
 		gridpage_show_no_card(section_grid, section_empty, section_show);
 		return;
 	}
-	// With an Audiobookshelf server set the tiles stay: one of them is the way
-	// to its books, and the first of them arrive by download, not by a scan.
-	abs_info_t abs;
-	abs_info(&abs);
-	gridpage_show_empty(section_grid, section_empty,
-						!audiobookdb_scan_running() && audiobookdb_count() == 0 && !abs.server[0]);
+	gridpage_show_empty(section_grid, section_empty, !audiobookdb_scan_running() && audiobookdb_count() == 0);
 }
 
 static void section_loaded_cb(lv_event_t *e) {
@@ -1139,7 +1134,6 @@ static void build_section_page(gui_config_t *cfg) {
 		{"audiobook_series", &icon_menu_audiobook_series, NULL, open_series},
 		{"audiobook_authors", &icon_menu_audiobook_author, NULL, open_authors},
 		{"audiobook_continue", &icon_menu_audiobook_continue, NULL, open_continue},
-		{"abs_audiobookshelf", &icon_menu_audiobookshelf, NULL, abspage_open},
 	};
 	// The Music page's grid of two by three, so the tiles are the same size.
 	section_grid =
@@ -1362,15 +1356,9 @@ static void settings_loaded_cb(lv_event_t *e) {
 	refresh_settings_page();
 }
 
-static void abs_settings_cb(lv_event_t *e) {
-	(void)e;
-	abspage_open_settings();
-}
-
 static void build_settings_page(gui_config_t *cfg) {
 	lv_obj_t *container = settingsrow_page(audiobooksettings_screen, cfg, "audiobooks");
 	settingsrow_add(container, "change_controls", NULL, switch_screen_cb, audiobookcontrols_screen);
-	settingsrow_add(container, "abs_audiobookshelf", NULL, abs_settings_cb, NULL);
 
 	// What the progress bar on the player stands for: the whole book, or the
 	// chapter being listened to. Only a book with chapter marks is affected.

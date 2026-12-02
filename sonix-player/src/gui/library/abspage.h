@@ -16,8 +16,6 @@
 
 void abspage_init(gui_config_t *cfg);
 void abspage_open(void);
-// Its settings page (also reached from the Audiobooks options).
-void abspage_open_settings(void);
 
 extern lv_obj_t *abs_home_screen;
 

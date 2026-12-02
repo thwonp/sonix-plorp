@@ -62,17 +62,15 @@ bool medialist_quality_badges(void);
 void medialist_set_quality_badges(bool on);
 
 // "Show artist": the artist under the title of each row, on the lists `lists`
-// picks out -- all the tracks, the albums, a genre's albums and tracks, the
-// favourites, the playlists. The tracks show their own artist, the albums
-// their album artist.
+// picks out -- all the tracks, the albums, the favourites, the playlists. The
+// tracks show their own artist, the albums their album artist. (4 was a
+// genre's lists, gone with the Genres tile; old saved values just carry it.)
 #define MEDIALIST_ARTIST_TRACKS 1
 #define MEDIALIST_ARTIST_ALBUMS 2
-#define MEDIALIST_ARTIST_GENRES 4
 #define MEDIALIST_ARTIST_FAVOURITES 8
 #define MEDIALIST_ARTIST_PLAYLISTS 16
 #define MEDIALIST_ARTIST_ALL                                                                                       \
-	(MEDIALIST_ARTIST_TRACKS | MEDIALIST_ARTIST_ALBUMS | MEDIALIST_ARTIST_GENRES | MEDIALIST_ARTIST_FAVOURITES |   \
-	 MEDIALIST_ARTIST_PLAYLISTS)
+	(MEDIALIST_ARTIST_TRACKS | MEDIALIST_ARTIST_ALBUMS | MEDIALIST_ARTIST_FAVOURITES | MEDIALIST_ARTIST_PLAYLISTS)
 bool medialist_show_artist(void);
 int medialist_artist_lists(void);
 void medialist_set_show_artist(bool on, int lists);

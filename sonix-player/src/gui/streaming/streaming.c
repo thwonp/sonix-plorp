@@ -2,6 +2,7 @@
 
 #include "lvgl/lvgl.h"
 
+#include "src/gui/library/abspage.h"
 #include "src/gui/shell/gridpage.h"
 #include "src/gui/shell/icons.h"
 #include "src/gui/streaming/jellyfinsetup.h"
@@ -28,6 +29,7 @@ void streaming_init(gui_config_t *cfg) {
 		{"jellyfin", &icon_menu_jellyfin, NULL, open_jellyfin},
 		{"plex", &icon_menu_plex, NULL, open_plex},
 		{"podcasts", &icon_menu_podcast, &podcast_screen, NULL},
+		{"abs_audiobookshelf", &icon_menu_audiobookshelf, NULL, abspage_open},
 	};
 
 	// Two columns and three rows of tile, exactly like Music and Wireless, so a

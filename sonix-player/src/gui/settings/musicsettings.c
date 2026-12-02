@@ -1340,11 +1340,10 @@ static void quality_badges_cb(lv_event_t *e) {
 // on: a switch that is on and shows nothing anywhere is one nobody can read.
 static lv_obj_t *artist_switch;
 static lv_obj_t *artist_pills;
-#define ARTIST_PILLS 5
+#define ARTIST_PILLS 4
 static lv_obj_t *artist_pill[ARTIST_PILLS];
 static const int ARTIST_PILL_BITS[ARTIST_PILLS] = {MEDIALIST_ARTIST_TRACKS, MEDIALIST_ARTIST_ALBUMS,
-												   MEDIALIST_ARTIST_GENRES, MEDIALIST_ARTIST_FAVOURITES,
-												   MEDIALIST_ARTIST_PLAYLISTS};
+												   MEDIALIST_ARTIST_FAVOURITES, MEDIALIST_ARTIST_PLAYLISTS};
 
 static void artist_refresh(void) {
 	if (!artist_switch) {
@@ -1465,7 +1464,7 @@ static void build_library_page(gui_config_t *cfg) {
 		lv_obj_add_state(coverflow_switch, LV_STATE_CHECKED);
 	}
 
-	// On: an artist, a genre or a year is a list of its records. Off: a flat
+	// On: an artist is a list of its records. Off: a flat
 	// list of its tracks, with the grouping button in the corner on an
 	// artist's.
 	settingsrow_toggle(container, "musicsettings_album_view", &album_view_switch, album_view_cb);
@@ -1486,9 +1485,8 @@ static void build_library_page(gui_config_t *cfg) {
 	settingsrow_toggle_pills(container, "musicsettings_show_artist", artist_toggle_cb, &artist_switch, &artist_pills);
 	artist_pill[0] = settingsrow_pill(artist_pills, "music_all_tracks", MEDIALIST_ARTIST_TRACKS, artist_pick_cb);
 	artist_pill[1] = settingsrow_pill(artist_pills, "albums", MEDIALIST_ARTIST_ALBUMS, artist_pick_cb);
-	artist_pill[2] = settingsrow_pill(artist_pills, "music_genres", MEDIALIST_ARTIST_GENRES, artist_pick_cb);
-	artist_pill[3] = settingsrow_pill(artist_pills, "favourites", MEDIALIST_ARTIST_FAVOURITES, artist_pick_cb);
-	artist_pill[4] = settingsrow_pill(artist_pills, "playlists", MEDIALIST_ARTIST_PLAYLISTS, artist_pick_cb);
+	artist_pill[2] = settingsrow_pill(artist_pills, "favourites", MEDIALIST_ARTIST_FAVOURITES, artist_pick_cb);
+	artist_pill[3] = settingsrow_pill(artist_pills, "playlists", MEDIALIST_ARTIST_PLAYLISTS, artist_pick_cb);
 	option_note(container, "musicsettings_show_artist_note");
 	artist_refresh();
 	theme_register_refresh(artist_refresh);

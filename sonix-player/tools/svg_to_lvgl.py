@@ -365,8 +365,6 @@ COLOR_ICONS = [
     ("album.png", "menu_album", SECTION_ICON_SIZE),
     ("artist.png", "menu_artist", SECTION_ICON_SIZE),
     ("album_artist.png", "menu_album_artist", SECTION_ICON_SIZE),
-    ("genre.png", "menu_genre", SECTION_ICON_SIZE),
-    ("year.png", "menu_year", SECTION_ICON_SIZE),
     ("favourites.png", "menu_favourites", SECTION_ICON_SIZE),
     ("most-played.png", "menu_most_played", SECTION_ICON_SIZE),
     ("explorer.png", "menu_explorer", SECTION_ICON_SIZE),

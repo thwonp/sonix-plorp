@@ -22,7 +22,7 @@ This is everything Sonix Plorp can do today on the HiBy **R1**.
 
 > Scan the library from Settings > Music. You choose which folders of the card are scanned.
 
-- **Main page** - All tracks, Albums, Artists, Album artists, Genres, Years, Favourites, Most played, Playlists and Browse. You can rearrange the tiles and hide the ones you don't use.
+- **Main page** - All tracks, Albums, Artists, Album artists, Favourites, Most played, Playlists and Browse. You can rearrange the tiles and hide the ones you don't use.
 - **Browse** - go through the folders of the card as they are.
 - **Search** across tracks, albums and artists.
 - **Sorting** - by name (A-Z or Z-A), by date added (newest or oldest first) or by year.
@@ -33,7 +33,7 @@ This is everything Sonix Plorp can do today on the HiBy **R1**.
 - **Join albums** - tracks of the same album in the same folder become one album, even if the artists are different.
 - **Detect changes** - new tracks are added by themselves when the player starts, when the microSD goes back in, after USB or after Wi-Fi transfer. It can also pick up tracks you retagged.
 - **Alternative album view** - the album opens with its big cover on top, with title, artist, genre and year, and the tracks underneath.
-- **Tapping an artist, a genre or a year** can open its albums instead of its tracks.
+- **Tapping an artist** can open its albums instead of its tracks.
 - **Show artist** under the title in the lists you choose.
 - **Quality badge** under the title: lossy, CD, Hi-Res or DSD.
 - **Track length** beside every track in the lists. A library scanned by an older version shows it after the next full scan.
@@ -142,7 +142,7 @@ This is everything Sonix Plorp can do today on the HiBy **R1**.
 
 ### Audiobookshelf
 
-> Audiobooks > Audiobookshelf. Give the server's home address (and optionally its Tailscale name as the away address), then sign in.
+> Streaming > Audiobookshelf. Give the server's home address (and optionally its Tailscale name as the away address), then sign in.
 
 - **Continue listening, Library, Series and Authors** from your server, with covers.
 - **Download** a book to the card: it goes to `Audiobooks/Author/Title/` and plays in the audiobook player above, with chapters, speed and bookmarks.

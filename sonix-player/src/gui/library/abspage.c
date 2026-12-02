@@ -974,11 +974,9 @@ static void home_row_cb(lv_event_t *e) {
 	run_list(&ref, false);
 }
 
-void abspage_open_settings(void) { switch_screen(settings_screen); }
-
 static void open_settings_cb(lv_event_t *e) {
 	(void)e;
-	abspage_open_settings();
+	switch_screen(settings_screen);
 }
 
 static void open_wifi_cb(lv_event_t *e) {
