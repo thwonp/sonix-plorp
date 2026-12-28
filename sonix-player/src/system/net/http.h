@@ -24,7 +24,7 @@
 // caller's thread forever.
 
 // What the server is told this client is, in the usual appname/version form.
-#define HTTP_USER_AGENT "SonixPlorp/0.1"
+#define HTTP_USER_AGENT "SonixPlorp/0.2"
 
 // Fetches `url` into a freshly malloc'd, NUL-terminated buffer. The caller
 // frees it. `out_len` may be NULL. Redirects (301/302/303/307/308) are
