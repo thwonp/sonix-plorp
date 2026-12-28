@@ -194,6 +194,11 @@ bool library_is_open(void);
 // True from the moment a scan starts until its thread has finished.
 bool library_scan_running(void);
 
+// The same, but only for a scan that started from an empty index: until it is
+// over the library is whatever has been read so far. Detect changes and a
+// reorganize leave the tracks where they are.
+bool library_scan_rebuilding(void);
+
 // Tracks written to the index so far -- what the progress page counts up.
 int library_scan_found(void);
 

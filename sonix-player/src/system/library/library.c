@@ -6800,6 +6800,8 @@ bool library_is_open(void) {
 
 bool library_scan_running(void) { return scan_running; }
 
+bool library_scan_rebuilding(void) { return scan_running && scan_mode == SCAN_FULL; }
+
 int library_scan_found(void) { return scan_found; }
 
 void library_scan_current_folder(char *out, size_t size) {

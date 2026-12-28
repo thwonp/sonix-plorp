@@ -73,12 +73,11 @@ lv_obj_t *medialist_albums_screen;
 #define MAX_ENTRIES 20000
 
 // The corner buttons on the title row. Four is the most that ever show at
-// once: selection mode's queue, star-plus, list-plus and close. Otherwise two
-// at most
-// -- circle-play beside the sort direction on All tracks and on Albums, the
-// album grouping beside circle-play on an artist's tracks, shuffle beside the
-// reverse on Favourites. The strip is sized for the most whatever a particular
-// list shows -- see build_panel() for what happens when it is not.
+// once: selection mode's queue, star-plus, list-plus and close. Otherwise three
+// at most -- shuffle, circle-play and the sort direction on All tracks, the last
+// two on Albums, circle-play beside the reverse on Favourites. The strip is
+// sized for the most whatever a particular list shows -- see build_panel() for
+// what happens when it is not.
 #define CORNER_BUTTON_SIZE 56
 #define CORNER_GAP 4
 #define CORNER_MAX_BUTTONS 4
@@ -229,6 +228,7 @@ typedef struct {
 	lv_obj_t *empty; // "nothing here" message
 	lv_obj_t *corner;	   // the right-hand button strip on the title row
 	lv_obj_t *reverse_btn; // Favourites: the list reversed (newest first)
+	lv_obj_t *shuffle_btn; // All tracks only: circle-play's random order in one tap
 	lv_obj_t *play_btn;	   // the circle-play corner button
 	lv_obj_t *play_menu;   // and the card it opens, one per screen
 	lv_obj_t *play_menu_random_album; // ...whose "albums in random order" row comes and goes
@@ -1106,8 +1106,10 @@ static bool panel_shows_artist(const panel_t *p) {
 	if ((p->kind == LIBRARY_LIST_TRACKS && p->filter == LIBRARY_FILTER_NONE) || p->kind == LIBRARY_LIST_MOST_PLAYED) {
 		return (artist_lists & MEDIALIST_ARTIST_TRACKS) != 0;
 	}
-	if ((p->kind == LIBRARY_LIST_ALBUMS && (p->filter == LIBRARY_FILTER_NONE || p->filter == LIBRARY_FILTER_YEAR)) ||
-		(p->kind == LIBRARY_LIST_TRACKS && (p->filter == LIBRARY_FILTER_ALBUM || p->filter == LIBRARY_FILTER_YEAR))) {
+	if ((p->kind == LIBRARY_LIST_ALBUMS && (p->filter == LIBRARY_FILTER_NONE || p->filter == LIBRARY_FILTER_YEAR ||
+											  p->filter == LIBRARY_FILTER_GENRE)) ||
+		(p->kind == LIBRARY_LIST_TRACKS && (p->filter == LIBRARY_FILTER_ALBUM || p->filter == LIBRARY_FILTER_YEAR ||
+											p->filter == LIBRARY_FILTER_GENRE))) {
 		return (artist_lists & MEDIALIST_ARTIST_ALBUMS) != 0;
 	}
 	if (p->kind == LIBRARY_LIST_FAVOURITES) {
@@ -1233,12 +1235,13 @@ static void sel_clear(panel_t *p) {
 // The corner's usual buttons, in the order medialist_open() shows them, for
 // saving and bringing back around the mode.
 static lv_obj_t **corner_usual(panel_t *p, int *count) {
-	static lv_obj_t *buttons[4];
+	static lv_obj_t *buttons[5];
 	buttons[0] = p->reorder_btn;
 	buttons[1] = p->play_btn;
 	buttons[2] = p->reverse_btn;
 	buttons[3] = p->sort_btn;
-	*count = 4;
+	buttons[4] = p->shuffle_btn;
+	*count = 5;
 	return buttons;
 }
 
@@ -3215,18 +3218,29 @@ static int menu_paths_collect(const panel_t *p, const char ***out) {
 	return usable;
 }
 
+// Mode first: with shuffle already on, the queue deals its random order as it
+// is loaded, so it comes out shuffled in one step. Which of the two shuffles is
+// the "Continuous shuffle" option -- the plain one stops at the end of the deal,
+// the other deals again.
+static void set_play_mode(bool shuffled) {
+	playback_mode_t shuffle_mode =
+		musicsettings_endless_shuffle() ? PLAYBACK_MODE_SHUFFLE_REPEAT : PLAYBACK_MODE_SHUFFLE;
+	playlist_set_mode(shuffled ? shuffle_mode : PLAYBACK_MODE_NORMAL);
+}
+
+// Starts a list of tracks as the queue, from its top or from a track drawn at
+// random. The handle is taken either way.
+static bool play_tracks(library_index_t *ix, bool shuffled) {
+	int count = library_index_count(ix);
+	int start = shuffled && count > 1 ? (int)lv_rand(0, (uint32_t)(count - 1)) : 0;
+	return device_state_play_index(ix, start);
+}
+
 static void play_artist(panel_t *p, bool shuffled) {
 	if (!p) {
 		return;
 	}
-
-	// Mode first: with shuffle already on, the queue deals its random order as
-	// it is loaded, so it comes out shuffled in one step. Which of the two
-	// shuffles is the "Continuous shuffle" option -- the plain one stops at the
-	// end of the deal, the other comes round again in the same order.
-	playback_mode_t shuffle_mode =
-		musicsettings_endless_shuffle() ? PLAYBACK_MODE_SHUFFLE_REPEAT : PLAYBACK_MODE_SHUFFLE;
-	playlist_set_mode(shuffled ? shuffle_mode : PLAYBACK_MODE_NORMAL);
+	set_play_mode(shuffled);
 
 	if (p->from_paths) {
 		const char **paths = NULL;
@@ -3242,16 +3256,47 @@ static void play_artist(panel_t *p, bool shuffled) {
 		if (!ix) {
 			return;
 		}
-		int count = library_index_count(ix);
-		int start = shuffled && count > 1 ? (int)lv_rand(0, (uint32_t)(count - 1)) : 0;
-		if (!device_state_play_index(ix, start)) {
-			return; // the handle was taken either way
+		if (!play_tracks(ix, shuffled)) {
+			return;
 		}
 	}
 	stamp_last_album(p);
 
 	player_refresh_now_playing();
 	switch_screen(player_screen);
+}
+
+void medialist_shuffle_all(void) {
+	if (!library_is_open()) {
+		gui_notify_no_card();
+		return;
+	}
+	if (library_scan_rebuilding()) {
+		toast_plain("music_shuffle_scanning");
+		return;
+	}
+	library_index_t *ix =
+		library_index_open(LIBRARY_LIST_TRACKS, LIBRARY_FILTER_NONE, NULL, LIBRARY_ORDER_DEFAULT, false);
+	if (library_index_count(ix) == 0) {
+		library_index_close(ix);
+		toast_plain("music_shuffle_empty");
+		return;
+	}
+	set_play_mode(true);
+	if (!play_tracks(ix, true)) {
+		return;
+	}
+	playlist_set_album("");
+
+	player_refresh_now_playing();
+	switch_screen(player_screen);
+}
+
+static void shuffle_clicked_cb(lv_event_t *e) {
+	if (player_sheet_drag_active() || switcher_back_drag_active()) {
+		return;
+	}
+	play_artist(lv_event_get_user_data(e), true);
 }
 
 static void play_menu_shuffle_cb(lv_event_t *e) {
@@ -3737,6 +3782,12 @@ static void build_panel(panel_t *p, gui_config_t *cfg, bool is_tracks, int slot_
 	p->reorder_btn = NULL;
 	if (is_tracks) {
 		p->reorder_btn = corner_button(p->corner, &icon_reorder, reorder_clicked_cb, p);
+	}
+
+	// All tracks in random order, without the menu.
+	p->shuffle_btn = NULL;
+	if (is_tracks) {
+		p->shuffle_btn = corner_button(p->corner, &icon_shuffle, shuffle_clicked_cb, p);
 	}
 
 	// Ways to start the whole of what the list is showing. Built on every
@@ -4946,6 +4997,7 @@ void medialist_open(const char *title, library_list_t kind, library_filter_t fil
 		want_play = false;
 	}
 
+	bool want_shuffle = kind == LIBRARY_LIST_TRACKS && filter == LIBRARY_FILTER_NONE;
 	bool want_sort = sortable;
 	bool want_reverse = kind == LIBRARY_LIST_FAVOURITES;
 	// A playlist is the only list whose order belongs to the user. Every other
@@ -4958,6 +5010,7 @@ void medialist_open(const char *title, library_list_t kind, library_filter_t fil
 	selection_stop(p);
 
 	show_corner(p->reorder_btn, want_reorder);
+	show_corner(p->shuffle_btn, want_shuffle);
 	show_corner(p->play_btn, want_play);
 	show_corner(p->sort_btn, want_sort);
 	show_corner(p->reverse_btn, want_reverse);
@@ -4968,7 +5021,7 @@ void medialist_open(const char *title, library_list_t kind, library_filter_t fil
 	// long title -- a translated list name, or an album's own name -- otherwise
 	// runs under them.
 	int corner_buttons = (want_play ? 1 : 0) + (want_sort ? 1 : 0) + (want_reverse ? 1 : 0) +
-						 (want_reorder ? 1 : 0);
+						 (want_reorder ? 1 : 0) + (want_shuffle ? 1 : 0);
 	p->corner_slots = corner_buttons;
 	settingsrow_title_corner_slots(p->title_label, p->cfg, corner_buttons);
 
@@ -5096,6 +5149,7 @@ void medialist_open_paths(const char *title, const char *const *paths, const cha
 	// A list handed in as paths has an order of its own -- the one whoever
 	// built it put it in -- so the buttons that reorder the list stay away.
 	// circle-play is not one of them: it orders the queue, not the list.
+	show_corner(p->shuffle_btn, false);
 	show_corner(p->play_btn, true);
 	show_corner(p->sort_btn, false);
 	show_corner(p->reverse_btn, false);

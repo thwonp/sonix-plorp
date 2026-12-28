@@ -1436,7 +1436,8 @@ static void build_library_page(gui_config_t *cfg) {
 		lv_obj_add_state(coverflow_switch, LV_STATE_CHECKED);
 	}
 
-	// On: an artist is a list of its records. Off: a flat list of its tracks.
+	// On: an artist or a genre is a list of its records. Off: a flat list of
+	// its tracks.
 	settingsrow_toggle(container, "musicsettings_album_view", &album_view_switch, album_view_cb);
 	option_note(container, "musicsettings_artist_opens_albums_note");
 	if (medialist_album_view()) {
@@ -1459,7 +1460,7 @@ static void build_library_page(gui_config_t *cfg) {
 
 	// Who a row is by, under its title, on the lists picked here.
 	settingsrow_toggle_pills(container, "musicsettings_show_artist", artist_toggle_cb, &artist_switch, &artist_pills);
-	artist_pill[0] = settingsrow_pill(artist_pills, "music_most_played", MEDIALIST_ARTIST_TRACKS, artist_pick_cb);
+	artist_pill[0] = settingsrow_pill(artist_pills, "search_tracks_2", MEDIALIST_ARTIST_TRACKS, artist_pick_cb);
 	artist_pill[1] = settingsrow_pill(artist_pills, "albums", MEDIALIST_ARTIST_ALBUMS, artist_pick_cb);
 	artist_pill[2] = settingsrow_pill(artist_pills, "favourites", MEDIALIST_ARTIST_FAVOURITES, artist_pick_cb);
 	artist_pill[3] = settingsrow_pill(artist_pills, "playlists", MEDIALIST_ARTIST_PLAYLISTS, artist_pick_cb);

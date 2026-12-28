@@ -62,9 +62,10 @@ bool medialist_quality_badges(void);
 void medialist_set_quality_badges(bool on);
 
 // "Show artist": the artist under the title of each row, on the lists `lists`
-// picks out -- all the tracks, the albums, the favourites, the playlists. The
-// tracks show their own artist, the albums their album artist. (4 was a
-// genre's lists, gone with the Genres tile; old saved values just carry it.)
+// picks out -- the tracks (All tracks and Most played), the albums (a genre's
+// lists with them), the favourites, the playlists. The tracks show their own
+// artist, the albums their album artist. (4 was a genre's lists, when they had
+// a choice of their own; old saved values just carry it.)
 #define MEDIALIST_ARTIST_TRACKS 1
 #define MEDIALIST_ARTIST_ALBUMS 2
 #define MEDIALIST_ARTIST_FAVOURITES 8
@@ -94,6 +95,11 @@ bool medialist_step_back_to_player(void);
 // Opens one artist the way their disc button was last left: the records, or
 // the tracks strung out. What the search opens an artist with.
 void medialist_open_artist(const char *name);
+
+// Plays every track of the library in random order, from a track drawn at
+// random, and goes to the player: the "Shuffle all" tile. Says so, and does
+// nothing else, when the library is empty or still being scanned.
+void medialist_shuffle_all(void);
 
 // Re-reads what is playing and moves the accent mark to whichever rows now
 // carry it. Called from the player whenever the track changes; cheap enough

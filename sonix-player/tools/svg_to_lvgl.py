@@ -358,12 +358,15 @@ COLOR_ICONS = [
 
     ("music.png", "menu_music", MAIN_MENU_ICON_SIZE),
     # The Musica section's own grid.
+    ("all.png", "menu_all", SECTION_ICON_SIZE),
     ("album.png", "menu_album", SECTION_ICON_SIZE),
     ("artist.png", "menu_artist", SECTION_ICON_SIZE),
+    ("genre.png", "menu_genre", SECTION_ICON_SIZE),
     ("favourites.png", "menu_favourites", SECTION_ICON_SIZE),
     ("most-played.png", "menu_most_played", SECTION_ICON_SIZE),
     ("explorer.png", "menu_explorer", SECTION_ICON_SIZE),
     ("playlist.png", "menu_playlist", SECTION_ICON_SIZE),
+    ("shuffle-all.png", "menu_shuffle_all", SECTION_ICON_SIZE),
     ("streaming.png", "menu_streaming", MAIN_MENU_ICON_SIZE),
     ("wireless.png", "menu_wireless", MAIN_MENU_ICON_SIZE),
     # The Wireless section's own grid.
